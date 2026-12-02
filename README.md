@@ -1755,6 +1755,34 @@ never sees the skill.
 `nix profile install`s and creates the symlink (GC protection comes from the
 profile). See [`--profile`](#--profile-via-nix-profile-install).
 
+## `agy` wrapper (temporary)
+
+Antigravity's `agy` (1.5.22) skips symlinked skill folders inside a
+repository and refuses a `.agents/skills.json` entry outside the workspace,
+so the `.agents/skills/<name>` symlinks into the Nix store that this flake
+installs aren't loaded. With `--add-dir <folder>` for each folder, a
+workspace `.agents/skills.json` naming those absolute folders loads the
+skills at their store paths. `packages.agy` does both:
+
+```bash
+nix run github:nhooey/agent-skill-flake#agy -- --print 'hello'
+```
+
+- It finds the repository root, takes the parent folder of each
+  `.agents/skills/*` symlink whose target holds a `SKILL.md`, and writes
+  `.agents/skills.json` atomically with those folders as `entries`, sorted
+  and deduplicated, only when the content changes. A `skills.json` that git
+  tracks is left alone.
+- It lists `/.agents/skills.json` once in the repository's shared
+  `info/exclude`, outside any marked block.
+- It then execs the next `agy` on `PATH` that isn't itself, with
+  `--add-dir <folder>` for each entry before the original arguments.
+  Without `.agents/skills/` it execs the real `agy` unchanged.
+
+This wrapper is temporary: remove `packages.agy`, `scripts/agy.bash` and its
+check once `agy` loads an absolute store-path entry from a workspace
+`skills.json` without `--add-dir`.
+
 ## Uninstall behavior
 
 ```sh

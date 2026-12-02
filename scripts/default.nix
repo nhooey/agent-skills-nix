@@ -18,4 +18,20 @@
     };
     text = builtins.readFile ./flake-checks.bash;
   };
+
+  # Temporary: starts Antigravity's `agy` with the project's Nix-store
+  # skills. See the header of agy.bash for when to remove it.
+  agy = pkgs.writeShellApplication {
+    name = "agy";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.git
+      pkgs.jq
+    ];
+    meta = {
+      description = "Run agy with the project's Nix-store skills (temporary wrapper).";
+      mainProgram = "agy";
+    };
+    text = builtins.readFile ./agy.bash;
+  };
 }
