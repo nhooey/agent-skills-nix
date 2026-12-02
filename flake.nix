@@ -1,5 +1,5 @@
 {
-  description = "agent-skill-flake: lib.mkSkillFlake + lib.mkAllSkillsFlake for building Claude Code skill flakes";
+  description = "agent-skills-nix: lib.mkSkillFlake + lib.mkAllSkillsFlake for building Claude Code skill flakes";
 
   inputs = {
     # Pinned to the rolling `nixos-unstable` branch for recent toolchains;
@@ -43,7 +43,7 @@
       internal = import ./lib/internal.nix { inherit nixpkgs; };
 
       # The flake-parts pieces that make up the devshell-skills bundle:
-      # agent-skill-flake's OWN devshell flakeModule, the local dev-shell
+      # agent-skills-nix's OWN devshell flakeModule, the local dev-shell
       # module, and the shared skill checks, which every skill repository
       # gets through this bundle. Defined ONCE here and referenced in BOTH the
       # exported bundle (flake.flakeModules.devshellSkills) and the dogfood
@@ -88,10 +88,10 @@
         homeManagerModules.default = import ./home-manager-module.nix { inherit self nixpkgs; };
         darwinModules.default = import ./darwin-module.nix { inherit self nixpkgs; };
 
-        # The exposed module bundles agent-skill-flake's OWN devshell
+        # The exposed module bundles agent-skills-nix's OWN devshell
         # flakeModule, so a consumer needs no `devshell` input of their own —
         # importing this one module is enough, and the devshell version is
-        # pinned to agent-skill-flake's lock. (This repo can't import this
+        # pinned to agent-skills-nix's lock. (This repo can't import this
         # bundle to dogfood — see the `imports` comment above on the
         # self-reference cycle — so it spreads the same `devshellSkillsModule`
         # binding directly. Both sites share that one binding so they can't
@@ -115,7 +115,7 @@
           };
 
           # Read-only GC-root audit of any scope, with no embedded skill set:
-          #   nix run github:nhooey/agent-skill-flake#check -- --scope=personal
+          #   nix run github:nhooey/agent-skills-nix#check -- --scope=personal
           checkApp = internal.mkCheck system {
             appName = "agent-skill-flake";
             profile = internal.resolveAgentProfile "claude-code";
@@ -123,7 +123,7 @@
 
           # Every target's GC roots at once: lists, or with --delete removes,
           # the roots of install targets that are gone:
-          #   nix run github:nhooey/agent-skill-flake#prune-gc-roots
+          #   nix run github:nhooey/agent-skills-nix#prune-gc-roots
           pruneGcRootsApp = internal.mkPruneGcRoots system {
             appName = "agent-skill-flake";
             profile = internal.resolveAgentProfile "claude-code";
@@ -131,8 +131,8 @@
 
           # Lineage-wide teardown, exposed here (like reap) so it runs
           # transiently with no embedded skill set:
-          #   nix run github:nhooey/agent-skill-flake#purge -- --scope=personal
-          # clears every agent-skill-flake-managed skill from a scope even after
+          #   nix run github:nhooey/agent-skills-nix#purge -- --scope=personal
+          # clears every agent-skills-nix-managed skill from a scope even after
           # the hooks that installed them are gone.
           purgeApp = internal.mkPurge system {
             appName = "agent-skill-flake";
@@ -143,15 +143,15 @@
           # Consumer scaffolder. Carries no skill set — it writes the dev-shell
           # skills boilerplate that CAN'T live in the lib (flake `inputs` must
           # be static literals) into whatever repo it's run from:
-          #   nix run github:nhooey/agent-skill-flake#init
+          #   nix run github:nhooey/agent-skills-nix#init
           initApp = internal.mkInit system {
             inherit (flakeLib) provenance;
           };
 
           # The `agent-skill-flake` command (apply / sync-project), exposed as
           # a package and an app so both of these work:
-          #   nix run github:nhooey/agent-skill-flake#agent-skill-flake -- apply
-          #   nix profile install github:nhooey/agent-skill-flake#agent-skill-flake
+          #   nix run github:nhooey/agent-skills-nix#agent-skill-flake -- apply
+          #   nix profile install github:nhooey/agent-skills-nix#agent-skill-flake
           cli = internal.mkCli system {
             inherit (flakeLib) provenance;
             profile = internal.resolveAgentProfile "claude-code";

@@ -1,9 +1,10 @@
 ---
 title: The repository's own text says agent-skills-nix
-state: approved
+state: implemented
 kind: implementation
 part-of: agent-skills-nix-layers
 needs: [lineage-accepts-both-upstream-urls]
+implemented-by: branch repository-text-says-agent-skills-nix
 touches: [README.md, AGENTS.md, flake.nix, lib/default.nix, lib/bash/init.sh, lib/templates/skills-devshell-flake.nix, skills-devshell/flake.nix]
 ---
 

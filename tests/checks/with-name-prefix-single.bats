@@ -24,7 +24,7 @@ setup() { source "$BATS_HELPERS"; }
   # has to survive consumer-side re-prefixing.
   assert_equal "$(jq -r '.originalSkillName' "$s")" "example-skill"
   # managedBy is the original lineage. Wrapper must not claim authorship.
-  assert_equal "$(jq -r '.managedBy' "$s")" "github:nhooey/agent-skill-flake"
+  assert_equal "$(jq -r '.managedBy' "$s")" "github:nhooey/agent-skills-nix"
   assert_equal "$(jq -r '.schemaVersion' "$s")" "2"
 }
 

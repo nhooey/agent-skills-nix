@@ -26,7 +26,7 @@
 #
 # Usage (single skill):
 #
-#   agent-skill-flake.lib.withNamePrefix {
+#   agent-skills-nix.lib.withNamePrefix {
 #     pkgs       = nixpkgs.legacyPackages.${system};
 #     namePrefix = "gstack";
 #     skill      = skillspkgs.packages.${system}.skill-foo;
@@ -35,7 +35,7 @@
 #
 # Usage (skills env from mkAllSkillsFlake / mkSkillsEnv):
 #
-#   agent-skill-flake.lib.withNamePrefix {
+#   agent-skills-nix.lib.withNamePrefix {
 #     pkgs       = nixpkgs.legacyPackages.${system};
 #     namePrefix = "superpowers";
 #     skill      = skillspkgs.packages.${system}.default;

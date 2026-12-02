@@ -1,5 +1,5 @@
 {
-  description = "agent-skill-flake dev-shell skill set — an isolated sub-flake invoked at RUNTIME by the root devShell, never a root input. The skill source (skillspkgs' skill-packaging combination) lives only in THIS flake's lock, so the root agent-skill-flake stays a leaf with zero skill inputs and transitive consumers never drag the skill mesh in.";
+  description = "agent-skills-nix dev-shell skill set — an isolated sub-flake invoked at RUNTIME by the root devShell, never a root input. The skill source (skillspkgs' skill-packaging combination) lives only in THIS flake's lock, so the root agent-skills-nix stays a leaf with zero skill inputs and transitive consumers never drag the skill mesh in.";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -8,8 +8,8 @@
     # The builder lib = the PARENT working tree (`path:..`), so the combiner
     # dogfoods this repo's in-progress lib while you hack on it. A *consumer's*
     # own skills-devshell/ would instead point this at
-    # `github:nhooey/agent-skill-flake`.
-    agent-skill-flake.url = "path:..";
+    # `github:nhooey/agent-skills-nix`.
+    agent-skills-nix.url = "path:..";
 
     # skillspkgs' per-family combinations, surfaced through their own subdir
     # flake so each stays re-composable as a source.
@@ -26,11 +26,11 @@
   outputs =
     {
       nixpkgs,
-      agent-skill-flake,
+      agent-skills-nix,
       skillspkgs-combinations,
       ...
     }@inputs:
-    agent-skill-flake.lib.mkDevshellSkillsFlake {
+    agent-skills-nix.lib.mkDevshellSkillsFlake {
       inherit nixpkgs;
       systems = import inputs.systems;
       # envName is omitted: the default `agent-skills-${name}` already yields

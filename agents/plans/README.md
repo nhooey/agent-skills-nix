@@ -6,10 +6,9 @@
 
 None.
 
-## Ready (2)
+## Ready (1)
 
 - [Identifiers move to agent-skills-nix, with the old ones still read](agent-skills-nix-layers/open/identifiers-move-to-agent-skills-nix.md) `identifiers-move-to-agent-skills-nix`, part of [agent-skills-nix is a build layer and a harness layer](agent-skills-nix-layers/open/agent-skills-nix-layers.md)
-- [The repository's own text says agent-skills-nix](agent-skills-nix-layers/open/repository-text-says-agent-skills-nix.md) `repository-text-says-agent-skills-nix`, part of [agent-skills-nix is a build layer and a harness layer](agent-skills-nix-layers/open/agent-skills-nix-layers.md)
 
 ## Blocked (0)
 
@@ -35,4 +34,4 @@ None.
 
 ## Closed
 
-9 in [closed/](closed/): 5 implemented, 4 rejected, 0 abandoned, 0 superseded.
+10 in [closed/](closed/): 6 implemented, 4 rejected, 0 abandoned, 0 superseded.

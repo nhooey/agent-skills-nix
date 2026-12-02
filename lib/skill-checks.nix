@@ -47,7 +47,7 @@ let
   # calling its `outputs` with a `mkSkillFlake` that returns its arguments
   # as they are; null when that yields no string. Its other inputs are
   # empty sets, so an `outputs` that reads anything from them, or names
-  # agent-skill-flake's input otherwise, stops the whole evaluation:
+  # agent-skills-nix's input otherwise, stops the whole evaluation:
   # `tryEval` catches only `throw` and `assert`. The README states the form
   # the `skill-flake` rule reads.
   skillNameInFlake =

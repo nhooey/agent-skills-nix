@@ -40,7 +40,7 @@ reconcile() {
 }
 
 # copy_as_older_build <skill-dir> <dest> — a writable copy of <skill-dir>
-# whose sentinel says another agent-skill-flake revision built it and
+# whose sentinel says another agent-skills-nix revision built it and
 # records no contentHash, as a copy installed by an older one does.
 copy_as_older_build() {
   mkdir -p "$(dirname "$2")"

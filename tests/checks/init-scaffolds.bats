@@ -39,15 +39,17 @@ make_repo_with_remote() {
   # skills-devshell/flake.nix scaffolded with the resolved repo name.
   assert [ -f "$proj/skills-devshell/flake.nix" ]
   assert grep -qF 'name = "my-cool-repo-devshell";' "$proj/skills-devshell/flake.nix"
-  assert grep -qF "mkDevshellSkillsFlake" "$proj/skills-devshell/flake.nix"
+  assert grep -qF 'url = "github:nhooey/agent-skills-nix";' "$proj/skills-devshell/flake.nix"
+  assert grep -qF "agent-skills-nix.lib.mkDevshellSkillsFlake" "$proj/skills-devshell/flake.nix"
   # The @UPSTREAM_URL@ / @NAME@ placeholders were substituted, not left literal.
   refute grep -qF '@UPSTREAM_URL@' "$proj/skills-devshell/flake.nix"
   refute grep -qF '@NAME@' "$proj/skills-devshell/flake.nix"
 
   # Root wiring snippet printed to stdout (not written to disk).
-  assert_output --partial "flakeModules.devshellSkills"
+  assert_output --partial 'inputs.agent-skills-nix.url = "github:nhooey/agent-skills-nix";'
+  assert_output --partial "inputs.agent-skills-nix.flakeModules.devshellSkills"
   assert_output --partial 'name = "my-cool-repo";'
-  assert_output --partial "devshellSkillsHook"
+  assert_output --partial "agent-skills-nix.lib.devshellSkillsHook"
 }
 
 @test "second run is idempotent: skips the existing sub-flake" {

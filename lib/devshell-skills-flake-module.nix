@@ -1,4 +1,4 @@
-# flake-parts module: the agent-skill-flake dev-shell wiring, factored out.
+# flake-parts module: the agent-skills-nix dev-shell wiring, factored out.
 #
 # WHY THIS EXISTS
 # ~10 consumer repos hand-roll the *identical* numtide/devshell wiring:
@@ -9,7 +9,7 @@
 #   - the `skills`-category commands (reap-skills / reconcile-skills /
 #     update-skills-devshell).
 # Every copy drifts independently. This module collapses that boilerplate to
-#   imports = [ inputs.agent-skill-flake.flakeModules.devshellSkills ];
+#   imports = [ inputs.agent-skills-nix.flakeModules.devshellSkills ];
 #   agent-skill-flake.devshellSkills = { name = "my-repo"; };
 # and nothing else.
 #
@@ -34,7 +34,7 @@
 #
 # The actual command/startup strings come from ./devshell-skills-hook.nix (this
 # module's sibling). Importing it by relative path means it resolves to
-# agent-skill-flake's OWN store path even when a consumer imports this module,
+# agent-skills-nix's OWN store path even when a consumer imports this module,
 # so the runtime `nix run "$PRJ_ROOT/<dir>#…"` snippets stay identical across
 # every consumer instead of being re-derived per repo.
 {

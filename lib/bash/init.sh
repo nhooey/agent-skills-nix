@@ -10,7 +10,7 @@
 # scaffolding: install and reconcile list them in .git/info/exclude.
 #
 # Injected by the Nix wrapper (see lib/internal.nix mkInit):
-#   upstream_url            canonical agent-skill-flake URL (lib upstreamUrl)
+#   upstream_url            canonical agent-skills-nix URL (lib upstreamUrl)
 #   devshell_flake_template store path of skills-devshell/flake.nix template
 # The template carries @UPSTREAM_URL@ / @NAME@ placeholders we substitute.
 
@@ -126,14 +126,14 @@ cat <<EOF
 ────────────────────────────────────────────────────────────────────────
 Paste this into your ROOT flake.nix (flake-parts):
 
-  inputs.agent-skill-flake.url = "$upstream_url";
+  inputs.agent-skills-nix.url = "$upstream_url";
 
   # inside outputs / mkFlake:
-  imports = [ inputs.agent-skill-flake.flakeModules.devshellSkills ];
+  imports = [ inputs.agent-skills-nix.flakeModules.devshellSkills ];
   agent-skill-flake.devshellSkills = { name = "$repo"; };
 
 Not using flake-parts? Wire the root devShell by hand instead: import
-\`agent-skill-flake.lib.devshellSkillsHook\` and splice its \`startup\`,
+\`agent-skills-nix.lib.devshellSkillsHook\` and splice its \`startup\`,
 \`standardCommands\`, and \`commands\` into your devshell.
 
 Next: edit skills-devshell/flake.nix to fill in \`sources\`, then run

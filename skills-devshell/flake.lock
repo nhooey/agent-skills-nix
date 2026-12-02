@@ -18,24 +18,6 @@
     },
     "agent-skill-flake": {
       "inputs": {
-        "devshell": "devshell",
-        "flake-parts": "flake-parts",
-        "nixpkgs": "nixpkgs",
-        "systems": "systems",
-        "treefmt-nix": "treefmt-nix"
-      },
-      "locked": {
-        "path": "..",
-        "type": "path"
-      },
-      "original": {
-        "path": "..",
-        "type": "path"
-      },
-      "parent": []
-    },
-    "agent-skill-flake_2": {
-      "inputs": {
         "devshell": "devshell_2",
         "flake-parts": "flake-parts_2",
         "nixpkgs": [
@@ -59,7 +41,7 @@
         "type": "github"
       }
     },
-    "agent-skill-flake_3": {
+    "agent-skill-flake_2": {
       "inputs": {
         "devshell": "devshell_3",
         "flake-parts": "flake-parts_9",
@@ -85,6 +67,24 @@
         "repo": "agent-skill-flake",
         "type": "github"
       }
+    },
+    "agent-skills-nix": {
+      "inputs": {
+        "devshell": "devshell",
+        "flake-parts": "flake-parts",
+        "nixpkgs": "nixpkgs",
+        "systems": "systems",
+        "treefmt-nix": "treefmt-nix"
+      },
+      "locked": {
+        "path": "..",
+        "type": "path"
+      },
+      "original": {
+        "path": "..",
+        "type": "path"
+      },
+      "parent": []
     },
     "agent-stuff-src": {
       "flake": false,
@@ -182,7 +182,7 @@
     "devshell": {
       "inputs": {
         "nixpkgs": [
-          "agent-skill-flake",
+          "agent-skills-nix",
           "nixpkgs"
         ]
       },
@@ -277,7 +277,7 @@
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": [
-          "agent-skill-flake",
+          "agent-skills-nix",
           "nixpkgs"
         ]
       },
@@ -703,7 +703,7 @@
     },
     "root": {
       "inputs": {
-        "agent-skill-flake": "agent-skill-flake",
+        "agent-skills-nix": "agent-skills-nix",
         "nixpkgs": "nixpkgs_2",
         "skillspkgs-combinations": "skillspkgs-combinations",
         "systems": "systems_14"
@@ -741,7 +741,7 @@
     },
     "skill-authoring-skills": {
       "inputs": {
-        "agent-skill-flake": "agent-skill-flake_3",
+        "agent-skill-flake": "agent-skill-flake_2",
         "flake-parts": "flake-parts_10",
         "nixpkgs": [
           "skillspkgs-combinations",
@@ -795,7 +795,7 @@
     },
     "skillspkgs-combinations": {
       "inputs": {
-        "agent-skill-flake": "agent-skill-flake_2",
+        "agent-skill-flake": "agent-skill-flake",
         "agent-stuff-src": "agent-stuff-src",
         "citypaul-dotfiles-src": "citypaul-dotfiles-src",
         "coding-agent-skills": "coding-agent-skills",
@@ -1115,7 +1115,7 @@
     "treefmt-nix": {
       "inputs": {
         "nixpkgs": [
-          "agent-skill-flake",
+          "agent-skills-nix",
           "nixpkgs"
         ]
       },

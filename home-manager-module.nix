@@ -8,7 +8,7 @@
 #
 # Usage in standalone home-manager:
 #
-#     imports = [ inputs.agent-skill-flake.homeManagerModules.default ];
+#     imports = [ inputs.agent-skills-nix.homeManagerModules.default ];
 #     programs.agent-skill-flake = {
 #       enable = true;
 #       scope  = "personal";

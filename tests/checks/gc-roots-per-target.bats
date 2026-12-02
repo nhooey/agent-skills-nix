@@ -360,7 +360,7 @@ anchor_links() {
 }
 
 @test "migration keeps a newer flat build as the previous one, losing no live root" {
-  # An older agent-skill-flake, pinned by another flake, installs a
+  # An older agent-skills-nix, pinned by another flake, installs a
   # different build into a target the shared layout already records.
   app_in "$INSTALL_ALL_APP" "$TARGET_A" alpha beta
   assert_success

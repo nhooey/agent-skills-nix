@@ -1,4 +1,4 @@
-# config.bash — reading agent-skill-flake's TOML config files.
+# config.bash — reading agent-skills-nix's TOML config files.
 #
 # Three files, all TOML, all read through Nix (`builtins.fromTOML`) into
 # JSON so jq can work on them:

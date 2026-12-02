@@ -30,7 +30,7 @@ lock_init_if_absent() {
 
 # Read the per-install sentinel for $store_path/$skill_name. Returns
 # `{}` if the sentinel is missing (e.g. skill built by an older
-# agent-skill-flake rev) so callers don't need to special-case it.
+# agent-skills-nix rev) so callers don't need to special-case it.
 lock_read_sentinel() {
   local store_path="$1" skill_name="$2"
   local sentinel="${store_path}/${SKILLS_SHARE_SUBDIR}/${skill_name}/${SENTINEL_FILE}"

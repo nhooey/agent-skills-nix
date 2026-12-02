@@ -87,7 +87,7 @@ SENTINEL_FILE=".agent-skill-flake-managed.json"           # per-install provenan
 # target at a time.
 #
 # Flat roots straight in <gcroots_dir> are the layout that installs from
-# agent-skill-flake revs pinned before this one write: per-target roots
+# agent-skills-nix revs pinned before this one write: per-target roots
 #   claude-skill-<tag>-<name>, claude-skill-<tag>-<name>.previous
 # with their record claude-skill-<tag>.target. They keep protecting their
 # store paths until pruned: install and reconcile move a target's own flat

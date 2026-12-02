@@ -1,6 +1,6 @@
 # lineage-sweep.bash — the shared target-dir sweep behind `reap` and `purge`.
 #
-# Both verbs remove entries this agent-skill-flake lineage owns
+# Both verbs remove entries this agent-skills-nix lineage owns
 # (`managedBy` matches `$upstream_url` or an entry in `former_upstream_urls`)
 # from $target_root, then prune orphan GC roots. They differ ONLY in which
 # managed entries qualify in pass 1:
