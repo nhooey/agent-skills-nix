@@ -2,7 +2,8 @@
 # which `$target_root` entries are "ours" (built by this agent-skill-flake
 # lineage). The check is layered:
 #   1. If the symlink target is live, read `.agent-skill-flake-managed.json` and
-#      verify `managedBy == upstream_url`. This is the strict signal.
+#      verify `managedBy` equals `upstream_url` or an entry in
+#      `former_upstream_urls`. This is the strict signal.
 #   2. If the symlink target is broken (store path GC'd), fall back to
 #      checking for a GC root for <name>: the entry's own directory's
 #      record (`claude-skills/targets/<tag>/<name>`, see gc_record_path),
@@ -17,15 +18,27 @@
 #      `/nix/store/*-claude-skill-*` path.
 
 # is_ours_live  $entry  $upstream_url
-# Returns 0 if the symlink is alive AND its sentinel matches upstream_url.
+# Returns 0 if the symlink is alive AND its sentinel's `managedBy` matches
+# `upstream_url` or any entry in the `former_upstream_urls` array.
 is_ours_live() {
-  local entry="$1" upstream="$2" sentinel managed_by
+  local entry="$1" upstream="$2" sentinel managed_by former
   [ -L "$entry" ] || return 1
   [ -e "$entry" ] || return 1
   sentinel="${entry}/${SENTINEL_FILE}"
   [ -f "$sentinel" ] || return 1
   managed_by=$(jq -r '.managedBy // empty' "$sentinel" 2>/dev/null) || return 1
-  [ "$managed_by" = "$upstream" ]
+  [ -n "$managed_by" ] || return 1
+  if [ "$managed_by" = "$upstream" ]; then
+    return 0
+  fi
+  if declare -p former_upstream_urls >/dev/null 2>&1; then
+    for former in "${former_upstream_urls[@]}"; do
+      if [ "$managed_by" = "$former" ]; then
+        return 0
+      fi
+    done
+  fi
+  return 1
 }
 
 # is_ours_broken  $entry  $gcroots_dir

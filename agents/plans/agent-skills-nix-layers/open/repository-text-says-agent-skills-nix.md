@@ -1,6 +1,6 @@
 ---
 title: The repository's own text says agent-skills-nix
-state: proposed
+state: approved
 kind: implementation
 part-of: agent-skills-nix-layers
 needs: [lineage-accepts-both-upstream-urls]

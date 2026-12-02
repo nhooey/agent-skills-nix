@@ -1,9 +1,10 @@
 ---
 title: The lineage check accepts the old and the new upstream URL
-state: proposed
+state: implemented
 kind: implementation
 part-of: agent-skills-nix-layers
-touches: [lib/default.nix, lib/internal.nix, lib/bash/ownership.bash, lib/bash/lineage-sweep.bash, lib/bash/reconcile.sh, lib/bash/uninstall.sh, lib/bash/project-layout.bash, tests/checks/reap-pre-managed-by-entries.bats]
+implemented-by: branch lineage-accepts-both-upstream-urls
+touches: [lib/default.nix, lib/internal.nix, lib/bash/ownership.bash, lib/bash/lineage-sweep.bash, lib/bash/reconcile.sh, lib/bash/uninstall.sh, lib/bash/project-layout.bash, checks.nix, tests/checks/lineage-former-upstream-urls.bats]
 ---
 
 # The lineage check accepts the old and the new upstream URL

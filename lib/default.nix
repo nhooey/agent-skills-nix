@@ -1,19 +1,30 @@
 # `self` is this flake's own source — needed so callers don't have to
 # pass through provenance (rev, dirty flag) to mkSkill manually.
-{ self }:
 let
-  # `lib` via this flake's own nixpkgs input, so default.nix keeps its
-  # `{ self }` signature (no nixpkgs threaded from callers) yet can use
-  # pure helpers like `lib.removeSuffix`.
-  inherit (self.inputs.nixpkgs) lib;
-
   # Hardcoded canonical URL for this lineage. Baked into every skill's
   # provenance sentinel and into the sub-flake `nix run .#init` scaffolds for
-  # consumers (so their skills-devshell points back at this lineage). A FORK
-  # that wants its own lineage edits this string by hand — `init` consumes
-  # this value, it does not rewrite it (a `--upstream` flag is a possible
-  # future addition, not current behavior).
-  upstreamUrl = "github:nhooey/agent-skill-flake";
+  # consumers (so their skills-devshell points back at this lineage). A fork
+  # that wants its own lineage passes its own `upstreamUrl` (or edits this
+  # string and clears `defaultFormerUpstreamUrls`) — `init` consumes this
+  # value, it does not rewrite it.
+  defaultUpstreamUrl = "github:nhooey/agent-skill-flake";
+
+  # Former lineage URLs that ownership checks (`is_ours_live`) accept
+  # alongside `upstreamUrl`. Applied only when `upstreamUrl` is this
+  # repository's own default; a fork that overrides `upstreamUrl` gets `[]`
+  # unless it passes `formerUpstreamUrls` explicitly.
+  defaultFormerUpstreamUrls = [ "github:nhooey/agent-skill-flake" ];
+in
+{
+  self,
+  upstreamUrl ? defaultUpstreamUrl,
+  formerUpstreamUrls ? if upstreamUrl == defaultUpstreamUrl then defaultFormerUpstreamUrls else [ ],
+}:
+let
+  # `lib` via this flake's own nixpkgs input, so default.nix keeps its
+  # `{ self }` call shape (no nixpkgs threaded from callers) yet can use
+  # pure helpers like `lib.removeSuffix`.
+  inherit (self.inputs.nixpkgs) lib;
 
   # Per-build provenance baked into every skill derivation's sentinel.
   # - `rev`: parent commit, clean SHA whether the build was clean or dirty.
@@ -24,7 +35,7 @@ let
   #   two dirty builds on the same parent commit (different uncommitted
   #   changes → different narHash). Always present, clean or dirty.
   provenance = {
-    inherit upstreamUrl;
+    inherit upstreamUrl formerUpstreamUrls;
     rev = lib.removeSuffix "-dirty" (self.rev or self.dirtyRev or "unknown");
     dirty = !(self ? rev);
     narHash = self.narHash or "unknown";
@@ -43,7 +54,7 @@ let
   marketplace = import ./marketplace.nix { };
 in
 {
-  inherit upstreamUrl provenance;
+  inherit upstreamUrl formerUpstreamUrls provenance;
 
   mkSkillFlake = args: import ./mk-skill-flake.nix (args // { inherit provenance defaultSystems; });
 

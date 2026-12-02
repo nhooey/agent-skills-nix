@@ -1,6 +1,6 @@
 ---
 title: Identifiers move to agent-skills-nix, with the old ones still read
-state: proposed
+state: approved
 kind: implementation
 part-of: agent-skills-nix-layers
 needs: [lineage-accepts-both-upstream-urls]
@@ -9,23 +9,11 @@ touches: [flake.nix, home-manager-module.nix, darwin-module.nix, lib/options-age
 
 # Identifiers move to agent-skills-nix, with the old ones still read
 
-## Open choice
-
-Whether the identifiers move at all is the owner's to pick, and the choice is deferred: this node stays proposed, with both ways below, until the owner decides.
-The GitHub repository is already `nhooey/agent-skills-nix`; only the identifiers in the files keep the old name until then.
-The table below is the first column.
-
-| | Move, with the old ones still read | Keep every identifier |
-| --- | --- | --- |
-| What a consumer sees | new option paths, command, variables and file names; the old ones work through aliases and fallbacks | nothing changes |
-| Consistency | one name everywhere | the repository is `agent-skills-nix` and its options, command and files say `agent-skill-flake` |
-| Work | every row of the table, plus a migration suite | none; this node is rejected |
-| Lasting cost | the aliases and fallbacks, until a later node removes them | the mismatch between the repository's name and its identifiers |
-| Risk | a missed fallback strands a lock or a config file | none |
+Every identifier that carries `agent-skill-flake` moves to `agent-skills-nix`, while each old identifier stays readable through an alias or fallback per the table below.
 
 ## Each identifier
 
-Each identifier that carries the old name, and what reads the old one after the move:
+Each identifier and how the old one stays readable:
 
 | Identifier                                                                                            | Becomes                                                 | The old one                                                                        |
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -41,7 +29,7 @@ Each identifier that carries the old name, and what reads the old one after the 
 | the `.pre-agent-skill-flake` backup suffix                                                            | `.pre-agent-skills-nix`                                 | existing backups keep their name                                                   |
 | the git hook key `hook.agent-skill-flake-sync.*`                                                      | `hook.agent-skills-nix-sync.*`                          | `apply` removes the old key when it writes the new                                 |
 | the exclude block's begin and end lines                                                               | unchanged                                               | their exact wording is what finds the block                                        |
-| `lib/options-agent-skill-flake.nix`                                                                   | the harness layer's `modules/options.nix`               | none; the file is private                                                          |
+| `lib/options-agent-skill-flake.nix`                                                                   | `lib/options-agent-skills-nix.nix` (`harness-layer-folder` moves it to `lib/harness/modules/options.nix`) | none; the file is private |
 | the `agent-skill-` package-key prefix (`defaultPackagePrefix`)                                        | unchanged                                               | it names a skill package, not this repository                                      |
 
 The `agy` wrapper package of `agy-wrapper-in-dev-shell` and the `.agents/skills.json` it writes carry no repository name, so they have no old one.

@@ -754,6 +754,68 @@ in
     };
   };
 
+  # Lineage ownership accepts both the current upstreamUrl and
+  # formerUpstreamUrls across reconcile, purge and uninstall, spares a
+  # third unrelated lineage, and defaults a fork's formerUpstreamUrls to [].
+  lineage-former-upstream-urls =
+    let
+      formerLib = import ./lib {
+        inherit self;
+        upstreamUrl = "github:nhooey/agent-skill-flake";
+        formerUpstreamUrls = [ ];
+      };
+      newLib = import ./lib {
+        inherit self;
+        upstreamUrl = "github:nhooey/agent-skills-nix";
+        formerUpstreamUrls = [ "github:nhooey/agent-skill-flake" ];
+      };
+      otherLib = import ./lib {
+        inherit self;
+        upstreamUrl = "github:someone-else/other-flake";
+      };
+      formerFixture = formerLib.mkAllSkillsFlake {
+        inherit nixpkgs;
+        skillsDir = ./tests/example-skills-dir;
+        name = "example-skills-dir";
+        namespaceFn = _: "";
+      };
+      newFixture = newLib.mkAllSkillsFlake {
+        inherit nixpkgs;
+        skillsDir = ./tests/example-skills-dir;
+        name = "example-skills-dir";
+        namespaceFn = _: "";
+      };
+      otherFixture = otherLib.mkAllSkillsFlake {
+        inherit nixpkgs;
+        skillsDir = ./tests/example-source-dir;
+        name = "other-source";
+        namespaceFn = _: "";
+      };
+    in
+    assert lib.assertMsg
+      (
+        self.lib.provenance.formerUpstreamUrls == [
+          "github:nhooey/agent-skill-flake"
+        ]
+      )
+      "lineage-former-upstream-urls: expected default provenance.formerUpstreamUrls to hold the former URL";
+    assert lib.assertMsg (otherLib.provenance.formerUpstreamUrls == [ ])
+      "lineage-former-upstream-urls: expected a fork overriding upstreamUrl to default formerUpstreamUrls to []";
+    mkBatsCheck {
+      name = "lineage-former-upstream-urls";
+      extraInputs = [ pkgs.jq ];
+      env = {
+        FORMER_INSTALL_APP = formerFixture.apps.${system}.install.program;
+        FORMER_ALPHA_PKG = formerFixture.packages.${system}."agent-skill-alpha";
+        NEW_RECONCILE_APP = newFixture.apps.${system}.reconcile.program;
+        NEW_PURGE_APP = newFixture.apps.${system}.purge.program;
+        NEW_UNINSTALL_APP = newFixture.apps.${system}.uninstall.program;
+        OTHER_GAMMA_PKG = otherFixture.packages.${system}."agent-skill-gamma";
+        OTHER_PURGE_APP = otherFixture.apps.${system}.purge.program;
+        OTHER_UNINSTALL_APP = otherFixture.apps.${system}.uninstall.program;
+      };
+    };
+
   # check reports links whose store path lacks the target's own GC root.
   check-gc-roots = mkBatsCheck {
     name = "check-gc-roots";

@@ -34,6 +34,7 @@
 #                        gcroots_dir, project_suffix
 #   project_link       — project-root-relative link path, or empty
 #   upstream_url       — this lineage's managedBy URL, or empty
+#   former_upstream_urls[] — former lineage URLs accepted by is_ours_live
 #   ownership.bash sourced (is_ours_live, is_ours_broken)
 
 PROJECT_LOCK_FILE=".agent-skill-flake-lock.json"
