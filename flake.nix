@@ -194,6 +194,10 @@
 
           packages.agent-skill-flake = cli;
 
+          # Temporary: `agy` with the project's Nix-store skills; see
+          # scripts/agy.bash.
+          packages.agy = tools.agy;
+
           checks = import ./checks.nix { inherit self nixpkgs system; };
 
           treefmt = {

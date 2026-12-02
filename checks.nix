@@ -286,6 +286,18 @@ in
     env.FLAKE_CHECKS = lib.getExe (import ./scripts { inherit pkgs; }).flake-checks;
   };
 
+  # The temporary `agy` wrapper: skills.json and --add-dir flags from the
+  # project's symlinked skills, pass-through without them, a tracked
+  # skills.json left alone, one exclude line. Runs against a stub `agy`.
+  agy-wrapper = mkBatsCheck {
+    name = "agy-wrapper";
+    extraInputs = [
+      pkgs.git
+      pkgs.jq
+    ];
+    env.AGY_WRAPPER = lib.getExe (import ./scripts { inherit pkgs; }).agy;
+  };
+
   # `mkSkillFlake` exposes the skill under the prefixed key
   # `agent-skill-<name>`, never the bare name, so it can't collide with a
   # same-named entry in nixpkgs or an aggregator flake (e.g. `git`). The

@@ -1,0 +1,124 @@
+#!/usr/bin/env bats
+# Inputs: AGY_WRAPPER — the temporary `agy` wrapper from scripts/agy.bash.
+#
+# Runs the wrapper in a throwaway git repository whose `.agents/skills/`
+# links to skill folders outside it, with a stub `agy` as the next one on
+# PATH that prints its arguments.
+setup() {
+  source "$BATS_HELPERS"
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME"
+  export GIT_CONFIG_GLOBAL=/dev/null
+
+  # The stub is the only other agy on PATH; the wrapper is run by path.
+  mkdir -p "$BATS_TEST_TMPDIR/stub"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' >"$BATS_TEST_TMPDIR/stub/agy"
+  chmod +x "$BATS_TEST_TMPDIR/stub/agy"
+  PATH="$BATS_TEST_TMPDIR/stub:$PATH"
+
+  # Two skill packages laid out as the flake installs them.
+  STORE=$(realpath "$BATS_TEST_TMPDIR")/store
+  for pkg in pkg-b pkg-a; do
+    mkdir -p "$STORE/$pkg/share/claude-skills"
+  done
+  for skill in one two; do
+    mkdir -p "$STORE/pkg-a/share/claude-skills/$skill"
+    touch "$STORE/pkg-a/share/claude-skills/$skill/SKILL.md"
+  done
+  mkdir -p "$STORE/pkg-b/share/claude-skills/three"
+  touch "$STORE/pkg-b/share/claude-skills/three/SKILL.md"
+  mkdir -p "$STORE/pkg-b/share/claude-skills/empty"
+
+  REPO=$(realpath "$BATS_TEST_TMPDIR")/repo
+  git init -q "$REPO"
+  cd "$REPO"
+}
+
+link_skills() {
+  mkdir -p .agents/skills
+  ln -s "$STORE/pkg-b/share/claude-skills/three" .agents/skills/three
+  ln -s "$STORE/pkg-a/share/claude-skills/one" .agents/skills/one
+  ln -s "$STORE/pkg-a/share/claude-skills/two" .agents/skills/two
+  ln -s "$STORE/pkg-b/share/claude-skills/empty" .agents/skills/empty
+  mkdir -p .agents/skills/plain
+  touch .agents/skills/plain/SKILL.md
+}
+
+@test "symlinked skills give sorted --add-dir flags then the arguments" {
+  link_skills
+  run "$AGY_WRAPPER" --print 'hello world'
+  assert_success
+  assert_output "$(printf '%s\n' \
+    --add-dir "$STORE/pkg-a/share/claude-skills" \
+    --add-dir "$STORE/pkg-b/share/claude-skills" \
+    --print 'hello world')"
+}
+
+@test "skills.json lists each folder once, sorted" {
+  link_skills
+  run "$AGY_WRAPPER"
+  assert_success
+  run jq -c '.' .agents/skills.json
+  assert_output "{\"entries\":[{\"path\":\"$STORE/pkg-a/share/claude-skills\"},{\"path\":\"$STORE/pkg-b/share/claude-skills\"}]}"
+}
+
+@test "a second run leaves skills.json untouched" {
+  link_skills
+  run "$AGY_WRAPPER"
+  assert_success
+  touch -t 200001010000 .agents/skills.json
+  before=$(stat -c %Y .agents/skills.json 2>/dev/null || stat -f %m .agents/skills.json)
+  run "$AGY_WRAPPER"
+  assert_success
+  after=$(stat -c %Y .agents/skills.json 2>/dev/null || stat -f %m .agents/skills.json)
+  assert_equal "$after" "$before"
+  run ls -A .agents
+  refute_output --partial ".skills.json."
+}
+
+@test "no .agents/skills passes the arguments through" {
+  run "$AGY_WRAPPER" --print hi
+  assert_success
+  assert_output "$(printf '%s\n' --print hi)"
+  assert_not_exist .agents
+}
+
+@test "a tracked skills.json is left as it is" {
+  link_skills
+  mkdir -p .agents
+  printf '{"entries":[]}\n' >.agents/skills.json
+  git add .agents/skills.json
+  run "$AGY_WRAPPER"
+  assert_success
+  assert_equal "$(cat .agents/skills.json)" '{"entries":[]}'
+  assert_output --partial "--add-dir"
+}
+
+@test "the exclude line is added once" {
+  link_skills
+  run "$AGY_WRAPPER"
+  assert_success
+  run "$AGY_WRAPPER"
+  assert_success
+  run grep -cxF /.agents/skills.json .git/info/exclude
+  assert_output 1
+}
+
+@test "an exclude line inside a marked block doesn't count" {
+  link_skills
+  mkdir -p .git/info
+  printf '# tool: begin\n/.agents/skills.json\n# tool: end' >.git/info/exclude
+  run "$AGY_WRAPPER"
+  assert_success
+  run tail -n 1 .git/info/exclude
+  assert_output /.agents/skills.json
+  run grep -cxF /.agents/skills.json .git/info/exclude
+  assert_output 2
+}
+
+@test "fails clearly when no other agy is on PATH" {
+  mkdir -p "$BATS_TEST_TMPDIR/empty"
+  run env PATH="$BATS_TEST_TMPDIR/empty" "$AGY_WRAPPER"
+  assert_failure
+  assert_output --partial "no other agy on PATH"
+}
