@@ -11,10 +11,20 @@ setup() {
   export GIT_CONFIG_GLOBAL=/dev/null
 
   # The stub is the only other agy on PATH; the wrapper is run by path.
+  # Drop any PATH directory holding a host-installed nix-devshell-cached-exports
+  # so tests without a stub stay isolated from the host environment.
   mkdir -p "$BATS_TEST_TMPDIR/stub"
   printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' >"$BATS_TEST_TMPDIR/stub/agy"
-  chmod +x "$BATS_TEST_TMPDIR/stub/agy"
-  PATH="$BATS_TEST_TMPDIR/stub:$PATH"
+  chmod u+x "$BATS_TEST_TMPDIR/stub/agy"
+  local clean_path="" dir
+  local -a dirs
+  IFS=: read -r -a dirs <<<"$PATH"
+  for dir in "${dirs[@]}"; do
+    [ -n "$dir" ] || continue
+    [ -x "$dir/nix-devshell-cached-exports" ] && continue
+    clean_path="${clean_path:+$clean_path:}$dir"
+  done
+  PATH="$BATS_TEST_TMPDIR/stub${clean_path:+:$clean_path}"
 
   # Two skill packages laid out as the flake installs them.
   STORE=$(realpath "$BATS_TEST_TMPDIR")/store
@@ -121,4 +131,46 @@ link_skills() {
   run env PATH="$BATS_TEST_TMPDIR/empty" "$AGY_WRAPPER"
   assert_failure
   assert_output --partial "no other agy on PATH"
+}
+
+@test "delegates through nix-devshell-cached-exports --exec when supported" {
+  link_skills
+  cat >"$BATS_TEST_TMPDIR/stub/nix-devshell-cached-exports" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = "--help" ]; then
+  printf 'Usage: nix-devshell-cached-exports [--exec -- COMMAND [ARGS...]]\n'
+  exit 0
+fi
+printf 'wrapper:%s\n' "$@"
+EOF
+  chmod u+x "$BATS_TEST_TMPDIR/stub/nix-devshell-cached-exports"
+
+  run "$AGY_WRAPPER" --print 'hello world'
+  assert_success
+  assert_output "$(printf 'wrapper:%s\n' \
+    --exec -- "$BATS_TEST_TMPDIR/stub/agy" \
+    --add-dir "$STORE/pkg-a/share/claude-skills" \
+    --add-dir "$STORE/pkg-b/share/claude-skills" \
+    --print 'hello world')"
+}
+
+@test "execs agy directly when nix-devshell-cached-exports lacks --exec" {
+  link_skills
+  cat >"$BATS_TEST_TMPDIR/stub/nix-devshell-cached-exports" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = "--help" ]; then
+  printf 'Usage: nix-devshell-cached-exports [--print-exports]\n'
+  exit 0
+fi
+printf 'unexpected-wrapper:%s\n' "$@" >&2
+exit 99
+EOF
+  chmod u+x "$BATS_TEST_TMPDIR/stub/nix-devshell-cached-exports"
+
+  run "$AGY_WRAPPER" --print 'hello world'
+  assert_success
+  assert_output "$(printf '%s\n' \
+    --add-dir "$STORE/pkg-a/share/claude-skills" \
+    --add-dir "$STORE/pkg-b/share/claude-skills" \
+    --print 'hello world')"
 }
