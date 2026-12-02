@@ -13,6 +13,7 @@
 setup() {
   source "$BATS_HELPERS"
   setup_isolated_env
+  source "$CONSTANTS_BASH"
   source "$CONFIG_BASH"
   shipped_defaults_file=$DEFAULTS_TOML
   SHIPPED=$(read_shipped_defaults)
@@ -171,10 +172,10 @@ tools = { lint = { cmd = "eslint", args = ["--fix"] }, fmt = { cmd = "prettier" 
 
 @test "the user-global file lives under XDG_CONFIG_HOME, else ~/.config" {
   XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg"
-  assert_equal "$(global_config_file)" "$BATS_TEST_TMPDIR/xdg/agent-skill-flake/config.toml"
+  assert_equal "$(global_config_file)" "$BATS_TEST_TMPDIR/xdg/agent-skills-nix/config.toml"
   unset XDG_CONFIG_HOME
-  assert_equal "$(global_config_file)" "$HOME/.config/agent-skill-flake/config.toml"
-  assert_equal "$(local_config_file /repo)" "/repo/.config/agent-skill-flake/config.local.toml"
+  assert_equal "$(global_config_file)" "$HOME/.config/agent-skills-nix/config.toml"
+  assert_equal "$(local_config_file /repo)" "/repo/.config/agent-skills-nix/config.local.toml"
 }
 
 @test "TOML is read into JSON, and a parse error fails" {

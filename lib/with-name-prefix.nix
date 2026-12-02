@@ -10,7 +10,7 @@
 #
 # Behavior: produces a new derivation with the same on-disk contents as
 # the input but moved to `share/claude-skills/<prefix>-<oldName>/`. The
-# `SKILL.md` frontmatter `name:` and the `.agent-skill-flake-managed.json`
+# `SKILL.md` frontmatter `name:` and the `.agent-skills-nix-managed.json`
 # sentinel `skillName` are rewritten to the prefixed name, and its
 # `contentHash` becomes a hash of the original's and the new name, so it
 # stays independent of the nixpkgs the original was built against;
@@ -59,6 +59,7 @@
 }:
 let
   inherit (pkgs) lib;
+  constants = import ./constants.nix;
 
   # Name rules shared with the build-side `mkSkill` (lib/skill-name.nix).
   validators = import ./skill-name.nix { inherit (pkgs) lib; };
@@ -79,14 +80,14 @@ let
     let
       oldName =
         drv.passthru.flakeSkillName or (throw ''
-          agent-skill-flake.lib.withNamePrefix: input drv must be a agent-skill-flake
+          ${constants.name}.lib.withNamePrefix: input drv must be an ${constants.name}
           skill (carrying `passthru.flakeSkillName`). Got a derivation
           without that attribute.
         '');
       newName = "${validPrefix}-${oldName}";
     in
     assert lib.assertMsg (validators.isValidSkillName newName) (
-      "agent-skill-flake.lib.withNamePrefix: combined name "
+      "${constants.name}.lib.withNamePrefix: combined name "
       + builtins.toJSON newName
       + " violates Claude Code's name rule ^[a-z0-9-]{1,64}$ "
       + "(lowercase letters, digits, hyphens; ≤64 chars). "
@@ -108,6 +109,8 @@ let
           newName = lib.escapeShellArg newName;
           normalizeFrontmatterAwk = lib.escapeShellArg normalizeFrontmatterAwk;
           contentHashBash = lib.escapeShellArg "${./bash/content-hash.bash}";
+          sentinelFile = lib.escapeShellArg constants.sentinelFile;
+          legacySentinelFile = lib.escapeShellArg constants.legacySentinelFile;
         }
       }\n";
       meta = drv.meta or { };
@@ -136,8 +139,8 @@ else if isSkill then
   wrapOne skill
 else
   throw ''
-    agent-skill-flake.lib.withNamePrefix: `skill` must be a derivation
-    produced by agent-skill-flake's `mkSkillFlake` / `mkAllSkillsFlake` /
+    ${constants.name}.lib.withNamePrefix: `skill` must be a derivation
+    produced by ${constants.name}'s `mkSkillFlake` / `mkAllSkillsFlake` /
     `mkSkillsEnv` (carrying `passthru.isFlakeSkill` or
     `passthru.isFlakeSkillsEnv`). Got a derivation with neither.
   ''

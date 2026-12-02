@@ -1,6 +1,7 @@
 ---
 title: Identifiers move to agent-skills-nix, with the old ones still read
-state: approved
+state: implemented
+implemented-by: branch identifiers-move-to-agent-skills-nix
 kind: implementation
 part-of: agent-skills-nix-layers
 needs: [lineage-accepts-both-upstream-urls]

@@ -309,7 +309,7 @@ prune() {
   age_roots
   hold_gc_lock
 
-  AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT=1 prune --delete
+  AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=1 prune --delete
   release_gc_lock
   assert_success
   assert_output --partial "could not lock"

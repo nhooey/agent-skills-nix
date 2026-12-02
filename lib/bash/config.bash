@@ -5,8 +5,8 @@
 #
 #   shipped      $shipped_defaults_file, set by the Nix wrapper: every
 #                setting with its default (lib/config/defaults.toml)
-#   user-global  ${XDG_CONFIG_HOME:-$HOME/.config}/agent-skill-flake/config.toml
-#   local        <repo-root>/.config/agent-skill-flake/config.local.toml
+#   user-global  ${XDG_CONFIG_HOME:-$HOME/.config}/agent-skills-nix/config.toml
+#   local        <repo-root>/.config/agent-skills-nix/config.local.toml
 #
 # The shipped file holds `[defaults]`, `[repo]` and one `[agents.<agent>]`
 # table per agent with a writer. The user-global file names only what it
@@ -30,16 +30,61 @@
 #
 # Requires: jq, and `nix-instantiate` on PATH (the user's Nix).
 
-LOCAL_CONFIG_RELPATH=".config/agent-skill-flake/config.local.toml"
+# TOOL_NAME, USER_CONFIG_RELPATH, LEGACY_USER_CONFIG_RELPATH,
+# LOCAL_CONFIG_RELPATH and LEGACY_LOCAL_CONFIG_RELPATH come from constants.bash.
 
 # Path of the user-global config file.
 global_config_file() {
-  printf '%s/agent-skill-flake/config.toml' "${XDG_CONFIG_HOME:-$HOME/.config}"
+  printf '%s/%s' "${XDG_CONFIG_HOME:-$HOME/.config}" "$USER_CONFIG_RELPATH"
+}
+
+# Legacy user-global config path read when global_config_file is absent.
+legacy_global_config_file() {
+  printf '%s/%s' "${XDG_CONFIG_HOME:-$HOME/.config}" "$LEGACY_USER_CONFIG_RELPATH"
+}
+
+# resolve_global_config_file — print the user-global config file to read,
+# falling back to the legacy path with one stderr notice when the new file
+# is absent.
+resolve_global_config_file() {
+  local file legacy
+  file=$(global_config_file)
+  legacy=$(legacy_global_config_file)
+  if [ -f "$file" ]; then
+    printf '%s' "$file"
+  elif [ -f "$legacy" ]; then
+    printf '%s: reading config from %s; move it to %s\n' "$TOOL_NAME" "$legacy" "$file" >&2
+    printf '%s' "$legacy"
+  else
+    printf '%s' "$file"
+  fi
 }
 
 # local_config_file <repo-root> — path of the in-checkout override file.
 local_config_file() {
   printf '%s/%s' "$1" "$LOCAL_CONFIG_RELPATH"
+}
+
+# Legacy in-checkout override path read when local_config_file is absent.
+legacy_local_config_file() {
+  printf '%s/%s' "$1" "$LEGACY_LOCAL_CONFIG_RELPATH"
+}
+
+# resolve_local_config_file <repo-root> — print the in-checkout override
+# file to read, falling back to the legacy path with one stderr notice when
+# the new file is absent.
+resolve_local_config_file() {
+  local file legacy
+  file=$(local_config_file "$1")
+  legacy=$(legacy_local_config_file "$1")
+  if [ -f "$file" ]; then
+    printf '%s' "$file"
+  elif [ -f "$legacy" ]; then
+    printf '%s: reading local config from %s; move it to %s\n' "$TOOL_NAME" "$legacy" "$file" >&2
+    printf '%s' "$legacy"
+  else
+    printf '%s' "$file"
+  fi
 }
 
 # read_toml <file> — print the file's contents as JSON. Returns non-zero,
@@ -49,7 +94,7 @@ local_config_file() {
 read_toml() {
   local file=$1
   if ! command -v nix-instantiate >/dev/null 2>&1; then
-    printf 'agent-skill-flake: nix-instantiate is not on PATH; it is needed to read %s\n' "$file" >&2
+    printf '%s: nix-instantiate is not on PATH; it is needed to read %s\n' "$TOOL_NAME" "$file" >&2
     return 1
   fi
   nix-instantiate --eval --strict --json --store dummy:// \
@@ -124,7 +169,7 @@ normalize_origin() {
 # jq definitions shared by the functions below.
 # shellcheck disable=SC2016 # jq source, not shell
 CONFIG_JQ_DEFS='
-  def fail($msg): error("agent-skill-flake: " + $msg);
+  def fail($msg): error($tool + ": " + $msg);
 
   # Deep-merge $o over $b. $p is the current path, $ov the dotted paths
   # whose subtree is taken whole from $o.
@@ -145,11 +190,12 @@ CONFIG_JQ_DEFS='
 # an absent file. Returns non-zero, with the file and key on stderr.
 validate_config() {
   jq -n \
+    --arg tool "$TOOL_NAME" \
     --argjson s "$1" \
     --argjson g "$2" \
     --argjson l "$3" \
-    --arg gfile "$(global_config_file)" \
-    --arg lfile "$LOCAL_CONFIG_RELPATH" "$CONFIG_JQ_DEFS"'
+    --arg gfile "${4:-$(global_config_file)}" \
+    --arg lfile "${5:-$LOCAL_CONFIG_RELPATH}" "$CONFIG_JQ_DEFS"'
     # check($file; $where; $have; $known): fail on the first key of the
     # table $have that is not a key of $known.
     def check($file; $where; $have; $known):
@@ -177,7 +223,7 @@ validate_config() {
 # merge_over_defaults <shipped-json> <global-json> — the user-global config
 # deep-merged over the shipped defaults: the settings `apply` reads.
 merge_over_defaults() {
-  jq -n --argjson s "$1" --argjson g "$2" "$CONFIG_JQ_DEFS"'
+  jq -n --arg tool "$TOOL_NAME" --argjson s "$1" --argjson g "$2" "$CONFIG_JQ_DEFS"'
     if ($g | type) != "object" then fail("the user-global config is not a table")
     else dmerge($s; $g) end'
 }
@@ -192,6 +238,7 @@ merge_over_defaults() {
 # Returns non-zero, with the reason on stderr, on a malformed config.
 resolve_repo_config() {
   jq -n \
+    --arg tool "$TOOL_NAME" \
     --argjson g "$1" \
     --argjson l "$2" \
     --arg key "$3" \

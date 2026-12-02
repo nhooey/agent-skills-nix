@@ -1,19 +1,21 @@
 # `self` is this flake's own source — needed so callers don't have to
 # pass through provenance (rev, dirty flag) to mkSkill manually.
 let
+  constants = import ./constants.nix;
+
   # Hardcoded canonical URL for this lineage. Baked into every skill's
   # provenance sentinel and into the sub-flake `nix run .#init` scaffolds for
   # consumers (so their skills-devshell points back at this lineage). A fork
   # that wants its own lineage passes its own `upstreamUrl` (or edits this
   # string and clears `defaultFormerUpstreamUrls`) — `init` consumes this
   # value, it does not rewrite it.
-  defaultUpstreamUrl = "github:nhooey/agent-skills-nix";
+  defaultUpstreamUrl = "github:nhooey/${constants.name}";
 
   # Former lineage URLs that ownership checks (`is_ours_live`) accept
   # alongside `upstreamUrl`. Applied only when `upstreamUrl` is this
   # repository's own default; a fork that overrides `upstreamUrl` gets `[]`
   # unless it passes `formerUpstreamUrls` explicitly.
-  defaultFormerUpstreamUrls = [ "github:nhooey/agent-skill-flake" ];
+  defaultFormerUpstreamUrls = [ "github:nhooey/${constants.legacyName}" ];
 in
 {
   self,

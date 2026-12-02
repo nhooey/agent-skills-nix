@@ -20,14 +20,16 @@ bats_require_minimum_version 1.5.0
 setup() {
   source "$BATS_HELPERS"
   setup_isolated_env
-  unset AGENT_SKILL_FLAKE_PERSONAL_DIR AGENT_SKILL_FLAKE_PERSONAL_UPDATE_COMMAND \
+  unset AGENT_SKILLS_NIX_PERSONAL_DIR AGENT_SKILLS_NIX_PERSONAL_UPDATE_COMMAND \
+    AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND \
+    AGENT_SKILL_FLAKE_PERSONAL_DIR AGENT_SKILL_FLAKE_PERSONAL_UPDATE_COMMAND \
     AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND
   mkdir -p "$BATS_TEST_TMPDIR/proj"
   PROJ=$(cd "$BATS_TEST_TMPDIR/proj" && pwd -P)
   git -C "$PROJ" init -q -b main
   cd "$PROJ"
   skills="$PROJ/.agents/skills"
-  lock="$skills/.agent-skill-flake-lock.json"
+  lock="$skills/.agent-skills-nix-lock.json"
   exclude="$PROJ/.git/info/exclude"
   personal="$HOME/.claude/skills"
   alpha_src="$ALPHA_PKG/share/claude-skills/alpha"
@@ -47,11 +49,11 @@ copy_as_older_build() {
   cp -r "$1" "$2"
   chmod -R u+w "$2"
   jq '.managedByRev = "0000000000000000000000000000000000000000" | del(.contentHash)' \
-    "$1/.agent-skill-flake-managed.json" >"$2/.agent-skill-flake-managed.json"
+    "$1/.agent-skills-nix-managed.json" >"$2/.agent-skills-nix-managed.json"
 }
 
 content_hash() {
-  jq -r .contentHash "$1/.agent-skill-flake-managed.json"
+  jq -r .contentHash "$1/.agent-skills-nix-managed.json"
 }
 
 # short <hash> — the form the warning prints: `sha256:` and 12 hex digits.
@@ -124,7 +126,7 @@ assert_same_content_elsewhere() {
 @test "a skill the personal scope holds at another version is installed too, with one warning line" {
   mkdir -p "$personal"
   ln -s "$beta_other_src" "$personal/beta"
-  export AGENT_SKILL_FLAKE_PERSONAL_UPDATE_COMMAND=update-my-home
+  export AGENT_SKILLS_NIX_PERSONAL_UPDATE_COMMAND=update-my-home
   local ours theirs
   ours=$(short "$(content_hash "$beta_src")")
   theirs=$(short "$(content_hash "$beta_other_src")")
@@ -148,7 +150,7 @@ assert_same_content_elsewhere() {
   assert_equal "${#stderr_lines[@]}" 1
   assert_regex "$stderr" "for the project's, run \`update-skills-devshell\`\\.$"
 
-  export AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND='make bump'
+  export AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND='make bump'
   run --separate-stderr "$DEVSHELL_RECONCILE_APP" --scope=project --gcroots-dir="$GCROOTS_DIR"
   assert_success
   assert_regex "$stderr" "for the project's, run \`make bump\`\\.$"

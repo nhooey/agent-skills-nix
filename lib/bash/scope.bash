@@ -21,16 +21,32 @@
 # Install-layout constants — single source of truth for the on-disk shapes
 # the verb scripts and the sourced helper modules (ownership/lock/sweep) all
 # share. Sourced first, so they are in scope for every later module.
-SKILLS_SHARE_SUBDIR="share/claude-skills"                 # per-skill content path under a skill's store output
-GC_ROOT_PREFIX="claude-skill-"                            # flat GC-root filename prefix
-GC_ROOT_TAG_LEN=12                                        # hex chars of the target-dir hash in a tag
-GC_ROOT_RECORD_SUFFIX=".target"                           # suffix of a flat record naming a tag's target dir
-GC_ROOT_PREVIOUS_SUFFIX=".previous"                       # suffix of a previous-build record or root
-GC_SHARED_SUBDIR="claude-skills"                          # the shared layout's dir under the GC-roots dir
-GC_TARGET_RECORD=".target"                                # a target's record of its own dir, in its records dir
-GC_ANCHOR_SUFFIX=".refs"                                  # suffix of a shared root's anchor file
-GC_LOCK_TIMEOUT=${AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT:-120} # seconds to wait for the shared layout's lock
-SENTINEL_FILE=".agent-skill-flake-managed.json"           # per-install provenance marker
+SKILLS_SHARE_SUBDIR="share/claude-skills" # per-skill content path under a skill's store output
+GC_ROOT_PREFIX="claude-skill-"            # flat GC-root filename prefix
+GC_ROOT_TAG_LEN=12                        # hex chars of the target-dir hash in a tag
+GC_ROOT_RECORD_SUFFIX=".target"           # suffix of a flat record naming a tag's target dir
+GC_ROOT_PREVIOUS_SUFFIX=".previous"       # suffix of a previous-build record or root
+GC_SHARED_SUBDIR="claude-skills"          # the shared layout's dir under the GC-roots dir
+GC_TARGET_RECORD=".target"                # a target's record of its own dir, in its records dir
+GC_ANCHOR_SUFFIX=".refs"                  # suffix of a shared root's anchor file
+# Wait timeout for the shared layout's lock (seconds), reading
+# <ENV_PREFIX>_GC_LOCK_TIMEOUT with legacy fallback.
+GC_LOCK_TIMEOUT=$(resolve_tool_env GC_LOCK_TIMEOUT 120)
+
+# find_sentinel_file <skill-dir> — print the path to the skill's sentinel
+# file (preferring SENTINEL_FILE, falling back to LEGACY_SENTINEL_FILE),
+# or return 1 if neither exists.
+find_sentinel_file() {
+  local dir=$1
+  if [ -f "$dir/$SENTINEL_FILE" ]; then
+    printf '%s/%s' "$dir" "$SENTINEL_FILE"
+    return 0
+  elif [ -f "$dir/$LEGACY_SENTINEL_FILE" ]; then
+    printf '%s/%s' "$dir" "$LEGACY_SENTINEL_FILE"
+    return 0
+  fi
+  return 1
+}
 
 # GC roots. Identical builds share one GC root, keyed by store path, and
 # every install target (the user scope, each project's skill dir, each
@@ -73,7 +89,7 @@ SENTINEL_FILE=".agent-skill-flake-managed.json"           # per-install provenan
 # revision therefore can't race a root away between reading an anchor's
 # link count and removing it, nor remove a target's records while an
 # install into it is checking them. A run that can't get the lock in
-# GC_LOCK_TIMEOUT seconds (AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT) changes
+# GC_LOCK_TIMEOUT seconds (AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT) changes
 # nothing below claude-skills/ for the rest of the run. Revisions before
 # the shared layout take no lock, and never touch claude-skills/.
 #

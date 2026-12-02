@@ -173,7 +173,7 @@ anchor_links() {
   assert_output --partial "reaped GC root (previous build, current root gone): $(gc_record beta.previous "$TARGET_A")"
   refute [ -e "$(gc_record beta.previous "$TARGET_A")" ]
   assert [ -f "$(gc_record alpha.previous "$TARGET_A")" ]
-  assert_equal "$(jq -r '.skills.beta.storePath' "$TARGET_A/.agent-skill-flake-lock.json")" "$beta_sp"
+  assert_equal "$(jq -r '.skills.beta.storePath' "$TARGET_A/.agent-skills-nix-lock.json")" "$beta_sp"
 }
 
 @test "uninstall removes the previous-build record with the current one" {
@@ -208,7 +208,7 @@ anchor_links() {
 @test "reaping a root whose build is gone drops its records and leaves the lock alone" {
   app_in "$INSTALL_ALL_APP" "$TARGET_A" alpha
   assert_success
-  local lock="$TARGET_A/.agent-skill-flake-lock.json" before
+  local lock="$TARGET_A/.agent-skills-nix-lock.json" before
   local gone=/nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-gone
   fake_gc_record alpha.previous "$gone" "$TARGET_A"
   before=$(jq -c '.skills.alpha' "$lock")
@@ -326,7 +326,7 @@ anchor_links() {
   refute [ -L "$legacy" ]
   assert_gc_rooted alpha "$TARGET_A"
   assert [ -f "$TARGET_A/alpha/SKILL.md" ]
-  assert_equal "$(jq -r '.skills.alpha.storePath' "$TARGET_A/.agent-skill-flake-lock.json")" "$store_path"
+  assert_equal "$(jq -r '.skills.alpha.storePath' "$TARGET_A/.agent-skills-nix-lock.json")" "$store_path"
 }
 
 @test "install moves a target's flat roots into records, leaving other targets' flat roots" {
@@ -487,7 +487,7 @@ anchor_links() {
   assert_output --partial "would purge GC root (install target gone): $(gc_record alpha "$TARGET_A")"
 
   hold_gc_lock
-  run env AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT=1 "$REAP_ALL_APP" \
+  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=1 "$REAP_ALL_APP" \
     --scope=custom --root="$TARGET_B" --gcroots-dir="$GCROOTS_DIR"
   release_gc_lock
   assert_success
@@ -509,7 +509,7 @@ anchor_links() {
   refute_output --partial "legacy, superseded"
 
   hold_gc_lock
-  run env AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT=1 "$PURGE_ALL_APP" \
+  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=1 "$PURGE_ALL_APP" \
     --scope=custom --root="$TARGET_A" --gcroots-dir="$GCROOTS_DIR" --yes
   release_gc_lock
   assert_success
@@ -541,13 +541,13 @@ anchor_links() {
   sp=$(gc_record_store_path alpha "$TARGET_A")
 
   hold_gc_lock
-  run env AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT=1 "$UNINSTALL_ALL_APP" \
+  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=1 "$UNINSTALL_ALL_APP" \
     --scope=custom --root="$TARGET_A" --gcroots-dir="$GCROOTS_DIR" alpha
   release_gc_lock
   assert_success
   assert_output --partial 'timed out waiting for '
   refute [ -L "$TARGET_A/alpha" ]
-  assert_equal "$(jq -r '.skills.alpha // "gone"' "$TARGET_A/.agent-skill-flake-lock.json")" gone
+  assert_equal "$(jq -r '.skills.alpha // "gone"' "$TARGET_A/.agent-skills-nix-lock.json")" gone
   assert_gc_rooted alpha "$TARGET_A"
   assert_equal "$(readlink "$(gc_shared_root "$sp")")" "$sp"
 }
@@ -655,7 +655,7 @@ anchor_links() {
 @test "after one lock timeout, a run stops waiting and changes nothing more" {
   hold_gc_lock
 
-  run env AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT=1 "$INSTALL_ALL_APP" \
+  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=1 "$INSTALL_ALL_APP" \
     --scope=custom --root="$TARGET_A" --gcroots-dir="$GCROOTS_DIR" alpha beta
   release_gc_lock
   assert_success

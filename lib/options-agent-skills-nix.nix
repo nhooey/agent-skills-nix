@@ -1,7 +1,7 @@
 # Shared option declarations for the agent-skills-nix consumer modules.
 #
-# Both the home-manager module (`programs.agent-skill-flake.*`) and the
-# nix-darwin shim (`services.agent-skill-flake.*`, which forwards values into
+# Both the home-manager module (`programs.agent-skills-nix.*`) and the
+# nix-darwin shim (`services.agent-skills-nix.*`, which forwards values into
 # the home-manager module) expose the same five data options. Defining
 # their types / defaults / docs once here keeps the two surfaces from
 # drifting — the darwin shim forwards these values verbatim, so its option
@@ -10,6 +10,9 @@
 # `enable` is intentionally left to each module (the wording differs by
 # context), and the darwin shim adds its own `user` option.
 { lib }:
+let
+  constants = import ./constants.nix;
+in
 {
   skills = lib.mkOption {
     type = lib.types.listOf lib.types.package;
@@ -38,7 +41,7 @@
     type = lib.types.bool;
     default = false;
     description = ''
-      When `true`, also reconcile every agent-skill-flake-tagged package in
+      When `true`, also reconcile every ${constants.name}-tagged package in
       `home.packages` (in addition to whatever is listed in `skills`).
       Off by default — consumers usually
       prefer a single explicit `skills` list as the source of truth.

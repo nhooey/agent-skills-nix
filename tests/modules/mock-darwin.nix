@@ -4,6 +4,10 @@
 { lib, ... }:
 {
   options = {
+    warnings = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+    };
     home-manager.users = lib.mkOption {
       type = lib.types.attrsOf (lib.types.attrsOf lib.types.unspecified);
       default = { };

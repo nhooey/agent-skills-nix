@@ -42,8 +42,8 @@ assert_layout() {
   assert_equal "$(readlink "$proj/.claude/skills")" "../.agents/skills"
   assert [ -f "$proj/.claude/skills/alpha/SKILL.md" ]
   assert_equal "$(grep -cxF '/.claude/skills' "$exclude")" "1"
-  assert_equal "$(grep -cxF '/.agents/skills/.agent-skill-flake-lock.json*' "$exclude")" "1"
-  assert_equal "$(grep -cxF '/.config/agent-skill-flake/config.local.toml' "$exclude")" "1"
+  assert_equal "$(grep -cxF '/.agents/skills/.agent-skills-nix-lock.json*' "$exclude")" "1"
+  assert_equal "$(grep -cxF '/.config/agent-skills-nix/config.local.toml' "$exclude")" "1"
   assert_equal "$(grep -cxF '/.agents/skills/alpha' "$exclude")" "1"
   assert_equal "$(grep -cxF '/.agents/skills/beta' "$exclude")" "1"
   # Only what the flake manages, never the whole directory.
@@ -95,7 +95,7 @@ assert_layout() {
   assert_output --partial "linked: $proj/.claude/skills -> ../.agents/skills"
 
   assert_layout "$proj" "$proj/.git/info/exclude"
-  assert jq -e '.skills.alpha.installedBy' "$proj/.agents/skills/.agent-skill-flake-lock.json"
+  assert jq -e '.skills.alpha.installedBy' "$proj/.agents/skills/.agent-skills-nix-lock.json"
   # Ignored by git, with no tracked file touched.
   refute [ -e "$proj/.gitignore" ]
   run git -C "$proj" status --porcelain
@@ -143,7 +143,7 @@ assert_layout() {
   assert_output --partial "migrated: $proj/.claude/skills -> $proj/.agents/skills"
 
   assert_layout "$proj" "$proj/.git/info/exclude"
-  assert jq -e '.skills.beta.installedBy' "$proj/.agents/skills/.agent-skill-flake-lock.json"
+  assert jq -e '.skills.beta.installedBy' "$proj/.agents/skills/.agent-skills-nix-lock.json"
   # The migrated stray is ours, so reconcile swept it from its new home.
   refute [ -e "$proj/.agents/skills/old-alpha" ]
 }
@@ -205,7 +205,7 @@ assert_layout() {
   assert_output --partial "moved aside: $proj/.claude/skills (a symlink to $other)"
 
   assert_layout "$proj" "$proj/.git/info/exclude"
-  assert_equal "$(readlink "$proj/.claude/skills.pre-agent-skill-flake")" "$other"
+  assert_equal "$(readlink "$proj/.claude/skills.pre-agent-skills-nix")" "$other"
   assert_equal "$(cat "$other/kept/SKILL.md")" "kept"
   refute [ -e "$other/alpha" ]
 }
@@ -221,7 +221,7 @@ assert_layout() {
   assert_output --partial "moved aside: $proj/.claude/skills (a file)"
 
   assert_layout "$proj" "$proj/.git/info/exclude"
-  assert_equal "$(cat "$proj/.claude/skills.pre-agent-skill-flake")" "notes"
+  assert_equal "$(cat "$proj/.claude/skills.pre-agent-skills-nix")" "notes"
 }
 
 @test "a .claude/skills symlink already resolving to .agents/skills is rewritten relative" {
@@ -235,7 +235,7 @@ assert_layout() {
   refute_output --partial "moved aside"
 
   assert_layout "$proj" "$proj/.git/info/exclude"
-  refute [ -e "$proj/.claude/skills.pre-agent-skill-flake" ]
+  refute [ -e "$proj/.claude/skills.pre-agent-skills-nix" ]
 }
 
 @test "moving aside is refused, with nothing changed, when the aside name is taken" {
@@ -243,7 +243,7 @@ assert_layout() {
   make_repo "$proj"
   mkdir -p "$proj/.claude"
   echo notes >"$proj/.claude/skills"
-  echo older >"$proj/.claude/skills.pre-agent-skill-flake"
+  echo older >"$proj/.claude/skills.pre-agent-skills-nix"
 
   local before
   before=$(snapshot_fs "$proj")
@@ -306,7 +306,7 @@ assert_layout() {
   refute grep -qxF '/.agents/skills/alpha' "$exclude"
   refute grep -qxF '/.agents/skills/beta' "$exclude"
   assert_equal "$(grep -cxF '/.claude/skills' "$exclude")" "1"
-  assert_equal "$(grep -cxF '/.agents/skills/.agent-skill-flake-lock.json*' "$exclude")" "1"
+  assert_equal "$(grep -cxF '/.agents/skills/.agent-skills-nix-lock.json*' "$exclude")" "1"
 }
 
 @test "the block's begin line is the one every earlier version matches" {

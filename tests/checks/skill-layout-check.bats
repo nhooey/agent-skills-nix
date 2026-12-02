@@ -110,7 +110,7 @@ check_bad() { run "$SKILL_LAYOUT_CHECK" --settings "${1:-$BAD_SETTINGS}" "$BAD_S
   assert_failure 1
   assert_dir_exists "$BAD_SKILLS/.hidden-skill"
   assert_file_exists "$BAD_SKILLS/.preferences.md"
-  assert_line ".hidden-skill: the folder name starts with a dot; the checks pass over it, but agent-skill-flake builds skills from it (dot-folders)"
+  assert_line ".hidden-skill: the folder name starts with a dot; the checks pass over it, but agent-skills-nix builds skills from it (dot-folders)"
   refute_line --partial ".preferences.md"
 }
 

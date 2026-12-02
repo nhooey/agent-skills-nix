@@ -50,7 +50,7 @@ STUB
   printf 'notes\n' >"$repo/README.md"
   git -C "$repo" add flake.nix flake.lock README.md
   git -C "$repo" commit -qm init
-  link="$repo/.git/agent-skill-flake/check-dependencies"
+  link="$repo/.git/agent-skills-nix/check-dependencies"
 }
 
 evals() {

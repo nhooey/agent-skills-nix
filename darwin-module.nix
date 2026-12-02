@@ -1,5 +1,5 @@
-# nix-darwin shim: forwards `services.agent-skill-flake.*` into the home-manager
-# module under `home-manager.users.<user>.programs.agent-skill-flake.*`.
+# nix-darwin shim: forwards `services.agent-skills-nix.*` into the home-manager
+# module under `home-manager.users.<user>.programs.agent-skills-nix.*`.
 #
 # The activation itself lives in the home-manager module (see
 # `home-manager-module.nix`) — `system.userActivationScripts`, the previous
@@ -18,7 +18,7 @@
 #     inputs.home-manager.darwinModules.home-manager
 #     inputs.agent-skills-nix.darwinModules.default
 #     {
-#       services.agent-skill-flake = {
+#       services.agent-skills-nix = {
 #         enable = true;
 #         user   = "alice";
 #         scope  = "personal";
@@ -37,11 +37,10 @@
   ...
 }:
 let
-  cfg = config.services.agent-skill-flake;
-in
-{
-  options.services.agent-skill-flake = {
-    enable = lib.mkEnableOption "agent-skill-flake user-activation hook (via home-manager)";
+  constants = import ./lib/constants.nix;
+
+  optionDecls = {
+    enable = lib.mkEnableOption "${constants.name} user-activation hook (via home-manager)";
 
     user = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
@@ -54,21 +53,40 @@ in
         owns this machine"); override to target a different user, or
         set explicitly when `system.primaryUser` isn't configured.
         Must resolve to a non-null, non-empty string when
-        `services.agent-skill-flake.enable = true`.
+        `services.${constants.name}.enable = true`.
       '';
     };
   }
   # The data options forwarded verbatim into the home-manager module
   # (`skills`, `autoDiscover`, `agent`, `scope`, `root`) — shared so the
   # shim's option types stay in lockstep with what it forwards into.
-  // import ./lib/options-agent-skill-flake.nix { inherit lib; };
+  // import ./lib/options-agent-skills-nix.nix { inherit lib; };
+
+  cfg = config.services.${constants.name};
+in
+{
+  # Legacy option paths; forward to services.agent-skills-nix.<opt>.
+  imports = constants.mkRenamedOptionModules {
+    inherit lib;
+    fromPrefix = [
+      "services"
+      constants.legacyName
+    ];
+    toPrefix = [
+      "services"
+      constants.name
+    ];
+    optionNames = builtins.attrNames optionDecls;
+  };
+
+  options.services.${constants.name} = optionDecls;
 
   config = lib.mkIf cfg.enable (
     let
       resolvedUser = lib.throwIf (cfg.user == null || cfg.user == "") ''
-        services.agent-skill-flake.user resolved to null/empty. Either
+        services.${constants.name}.user resolved to null/empty. Either
         set `system.primaryUser` in your nix-darwin configuration,
-        or pass `services.agent-skill-flake.user = "<username>";`
+        or pass `services.${constants.name}.user = "<username>";`
         explicitly. The activation is per-user, so the module needs
         to know which user's home-manager session to attach to.
       '' cfg.user;
@@ -76,7 +94,7 @@ in
     {
       home-manager.users.${resolvedUser} = {
         imports = [ (import ./home-manager-module.nix { inherit self nixpkgs; }) ];
-        programs.agent-skill-flake = {
+        programs.${constants.name} = {
           enable = true;
           inherit (cfg)
             skills

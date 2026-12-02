@@ -1,13 +1,13 @@
-# agent-skill-flake's shipped defaults: every setting the `agent-skill-flake`
+# agent-skills-nix's shipped defaults: every setting the `agent-skills-nix`
 # command reads, set to its default. It ships inside the package and is read
-# on every run; `agent-skill-flake config show --defaults` prints it.
+# on every run; `agent-skills-nix config show --defaults` prints it.
 #
-# Your own ${XDG_CONFIG_HOME:-$HOME/.config}/agent-skill-flake/config.toml
+# Your own ${XDG_CONFIG_HOME:-$HOME/.config}/agent-skills-nix/config.toml
 # names only what it changes. It is merged over this file key by key: tables
 # merge recursively, and a list or other value replaces the default whole. A
 # key this file doesn't have is an error.
 #
-# A repository's <repo-root>/.config/agent-skill-flake/config.local.toml has
+# A repository's <repo-root>/.config/agent-skills-nix/config.local.toml has
 # the keys of one [repo."…"] table, plus an optional `merge` table (see the
 # README's "User config" section).
 

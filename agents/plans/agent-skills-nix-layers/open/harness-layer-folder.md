@@ -4,7 +4,7 @@ state: proposed
 kind: implementation
 part-of: agent-skills-nix-layers
 needs: [internal-nix-split-by-layer]
-touches: [lib/harness, lib/agent-profiles.nix, lib/bash, lib/config/defaults.toml, lib/devshell-skills-hook.nix, lib/devshell-skills-flake-module.nix, lib/mk-devshell-skills-flake.nix, lib/templates, lib/options-agent-skill-flake.nix, lib/check-dependencies.nix, lib/root-check-dependencies.nix, home-manager-module.nix, darwin-module.nix, flake.nix, checks.nix, lib/default.nix]
+touches: [lib/harness, lib/agent-profiles.nix, lib/bash, lib/config/defaults.toml, lib/devshell-skills-hook.nix, lib/devshell-skills-flake-module.nix, lib/mk-devshell-skills-flake.nix, lib/templates, lib/options-agent-skills-nix.nix, lib/check-dependencies.nix, lib/root-check-dependencies.nix, home-manager-module.nix, darwin-module.nix, flake.nix, checks.nix, lib/default.nix]
 ---
 
 # The harness layer is lib/harness, one file per harness

@@ -27,13 +27,14 @@
   reconcileArgs ? [ ],
 }:
 let
+  constants = import ./constants.nix;
   quote = arg: "'" + builtins.replaceStrings [ "'" ] [ "'\\''" ] arg + "'";
   reconcileFlags = builtins.concatStringsSep "" (map (arg: " " + quote arg) reconcileArgs);
   # The command a reconcile names for bringing the project's skills up to
   # date, when one differs from the personal scope's copy. An environment
   # variable rather than a flag, so a sub-flake still locked to a reconcile
   # that predates it runs as before.
-  updateEnv = "AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND=update-skills-devshell ";
+  updateEnv = "${constants.envPrefix}_PROJECT_UPDATE_COMMAND=update-skills-devshell ";
   run = app: ''nix run "$PRJ_ROOT/${dir}#${app}" -- --scope=${scope}'';
   # Commands find the project root each time they run: `$PRJ_ROOT` is fixed
   # when the dev shell is entered, so a command run from another checkout

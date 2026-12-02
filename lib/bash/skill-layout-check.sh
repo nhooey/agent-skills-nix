@@ -119,7 +119,7 @@ out=$(find . -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name __pycache__ -p
 out=$(find . -mindepth 1 -maxdepth 1 -type d -name '.*' -printf '%P\n' | sort)
 lines "$out"
 for folder in "${LINES[@]}"; do
-  problems+=("$folder: the folder name starts with a dot; the checks pass over it, but agent-skill-flake builds skills from it (dot-folders)")
+  problems+=("$folder: the folder name starts with a dot; the checks pass over it, but $TOOL_NAME builds skills from it (dot-folders)")
 done
 
 # ── Tests sit in tests/<skill>/, never in the skill ──────────────────────

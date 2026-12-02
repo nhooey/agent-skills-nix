@@ -10,7 +10,7 @@ build they point at from garbage collection.
 
 Optional:
   --search=<dir>        Look for install targets, the dirs holding a
-                        .agent-skill-flake-lock.json, under <dir> as
+                        $LOCK_FILE, under <dir> as
                         well as under \$HOME. Repeatable. Skips
                         \$HOME/Library and every .Trash, .git and
                         node_modules dir.
@@ -144,12 +144,13 @@ printf 'Searching %s for install targets...\n' "${search_dirs[*]}" >&2
 search_errors=$(mktemp)
 trap 'rm -f -- "$search_errors"' EXIT
 locks_found=0
+# Match both the current lock filename and the legacy .agent-skill-flake-lock.json.
 while IFS= read -r -d '' lock; do
   add_target "${lock%/*}"
   locks_found=$((locks_found + 1))
 done < <(find "${search_dirs[@]}" \
   \( -path "$HOME/Library" -o -name .Trash -o -name .git -o -name node_modules \) -prune \
-  -o -type f -name .agent-skill-flake-lock.json -print0 2>"$search_errors" || true)
+  -o -type f \( -name "$LOCK_FILE" -o -name "$LEGACY_LOCK_FILE" \) -print0 2>"$search_errors" || true)
 if [ "$delete" = 1 ] && [ "$locks_found" -eq 0 ]; then
   printf '%s: the search found no lock file under %s; refusing --delete.\n' \
     "$app_name" "${search_dirs[*]}" >&2

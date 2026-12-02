@@ -6,6 +6,10 @@
 { lib, ... }:
 {
   options = {
+    warnings = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+    };
     home.homeDirectory = lib.mkOption {
       type = lib.types.str;
       default = "/home/test";

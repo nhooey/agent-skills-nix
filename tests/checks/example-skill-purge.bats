@@ -22,7 +22,7 @@ setup() {
   refute [ -L "$CUSTOM_TARGET/example-skill" ]
   refute [ -e "$(gc_record example-skill)" ]
   assert_equal \
-    "$(jq '.skills | has("example-skill")' "$CUSTOM_TARGET/.agent-skill-flake-lock.json")" \
+    "$(jq '.skills | has("example-skill")' "$CUSTOM_TARGET/.agent-skills-nix-lock.json")" \
     "false"
   assert [ -f "$CUSTOM_TARGET/manual-skill/SKILL.md" ]
 }

@@ -2,7 +2,7 @@
 # environment-style derivation, the same way `pkgs.buildEnv` /
 # `pkgs.symlinkJoin` combine packages into one filesystem tree.
 #
-# Why this exists: `programs.agent-skill-flake.skills` is a flat list of
+# Why this exists: `programs.agent-skills-nix.skills` is a flat list of
 # packages. Without a multi-skill carrier, consumers either list 11
 # skills inline at every call site or hand-roll a `symlinkJoin` whose
 # `passthru` is empty and breaks the reconcile loop ("attribute
@@ -44,13 +44,14 @@
   skills,
 }:
 let
+  constants = import ./constants.nix;
   inherit (import ./skill-name.nix { inherit (pkgs) lib; }) assertUniqueSkillNames;
 
   members = map (drv: {
     name =
       drv.passthru.flakeSkillName or (throw ''
         mkSkillsEnv '${name}': every member of `skills` must be a
-        derivation produced by agent-skill-flake's `mkSkillFlake` /
+        derivation produced by ${constants.name}'s `mkSkillFlake` /
         `mkAllSkillsFlake` (carrying `passthru.flakeSkillName`). Got
         a derivation without that attribute; if you're trying to nest
         a `mkSkillsEnv` inside another, inline the member skills

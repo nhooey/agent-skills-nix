@@ -11,22 +11,22 @@ setup() {
   source "$BATS_HELPERS"
   setup_isolated_env
   mkdir -p "$CUSTOM_TARGET"
-  cp "$PRE_MANAGED_BY_LOCK" "$CUSTOM_TARGET/.agent-skill-flake-lock.json"
-  chmod u+w "$CUSTOM_TARGET/.agent-skill-flake-lock.json"
+  cp "$PRE_MANAGED_BY_LOCK" "$CUSTOM_TARGET/.agent-skills-nix-lock.json"
+  chmod u+w "$CUSTOM_TARGET/.agent-skills-nix-lock.json"
   old_names=()
   local name sp
   while IFS=$'\t' read -r name sp; do
     refute [ -e "$sp" ]
     ln -s "$sp/share/claude-skills/$name" "$CUSTOM_TARGET/$name"
     old_names+=("$name")
-  done < <(jq -r '.skills | to_entries[] | "\(.key)\t\(.value.storePath)"' "$CUSTOM_TARGET/.agent-skill-flake-lock.json")
+  done < <(jq -r '.skills | to_entries[] | "\(.key)\t\(.value.storePath)"' "$CUSTOM_TARGET/.agent-skills-nix-lock.json")
   assert_equal "${#old_names[@]}" 4
 }
 
 
 # add_entry <name> <lock-json> <link-target> — one more lock entry and link.
 add_entry() {
-  local f="$CUSTOM_TARGET/.agent-skill-flake-lock.json"
+  local f="$CUSTOM_TARGET/.agent-skills-nix-lock.json"
   jq --arg n "$1" --argjson v "$2" '.skills[$n] = $v' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
   ln -s "$3" "$CUSTOM_TARGET/$1"
 }
@@ -39,7 +39,7 @@ add_entry() {
     refute [ -L "$CUSTOM_TARGET/$name" ]
     assert_output --partial "reaped: $CUSTOM_TARGET/$name"
   done
-  assert_equal "$(jq '.skills | length' "$CUSTOM_TARGET/.agent-skill-flake-lock.json")" 0
+  assert_equal "$(jq '.skills | length' "$CUSTOM_TARGET/.agent-skills-nix-lock.json")" 0
 }
 
 @test "reap leaves broken entries the lock rule doesn't cover" {
@@ -70,7 +70,7 @@ add_entry() {
   for name in "${old_names[@]}"; do
     refute [ -L "$CUSTOM_TARGET/$name" ]
     assert_output --partial "reconciled (sweep, broken): $CUSTOM_TARGET/$name"
-    assert_equal "$(jq --arg n "$name" '.skills | has($n)' "$CUSTOM_TARGET/.agent-skill-flake-lock.json")" false
+    assert_equal "$(jq --arg n "$name" '.skills | has($n)' "$CUSTOM_TARGET/.agent-skills-nix-lock.json")" false
   done
   assert [ -f "$CUSTOM_TARGET/alpha/SKILL.md" ]
 }

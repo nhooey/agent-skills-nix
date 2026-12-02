@@ -12,7 +12,7 @@ setup() {
 
 @test "the re-exposed per-skill package is the alpha skill" {
   assert_equal \
-    "$(jq -r .skillName "$ALPHA_PKG/share/claude-skills/alpha/.agent-skill-flake-managed.json")" \
+    "$(jq -r .skillName "$ALPHA_PKG/share/claude-skills/alpha/.agent-skills-nix-managed.json")" \
     "alpha"
 }
 

@@ -10,7 +10,7 @@
 #     update-skills-devshell).
 # Every copy drifts independently. This module collapses that boilerplate to
 #   imports = [ inputs.agent-skills-nix.flakeModules.devshellSkills ];
-#   agent-skill-flake.devshellSkills = { name = "my-repo"; };
+#   agent-skills-nix.devshellSkills = { name = "my-repo"; };
 # and nothing else.
 #
 # SCOPE: dev-shell wiring ONLY — motd, the install-skills startup, the
@@ -43,17 +43,10 @@
   ...
 }:
 let
-  cfg = config.agent-skill-flake.devshellSkills;
+  constants = import ./constants.nix;
+  cfg = config.${constants.name}.devshellSkills;
 
-  # The stock motd, generated from `name` when the consumer leaves `motd` null.
-  # Kept byte-for-byte identical to the copy every repo hand-rolls today.
-  defaultMotd = ''
-    {bold}{14}🚀 Entering ${cfg.name} dev shell{reset}
-    Run {bold}menu{reset} to list available commands.
-  '';
-in
-{
-  options.agent-skill-flake.devshellSkills = {
+  optionDecls = {
     name = lib.mkOption {
       type = lib.types.str;
       default = "dev shell";
@@ -138,7 +131,7 @@ in
       description = ''
         Whether entering the dev shell roots the importing repository's
         check dependencies under one indirect GC root,
-        `<git-common-dir>/agent-skill-flake/check-dependencies`, so garbage
+        `<git-common-dir>/${constants.name}/check-dependencies`, so garbage
         collection keeps them. It evaluates `checks.<system>`, builds
         nothing, and roots each check's derivation, which with
         `keep-outputs = true` keeps every dependency build already in the
@@ -148,6 +141,30 @@ in
       '';
     };
   };
+
+  # The stock motd, generated from `name` when the consumer leaves `motd` null.
+  # Kept byte-for-byte identical to the copy every repo hand-rolls today.
+  defaultMotd = ''
+    {bold}{14}🚀 Entering ${cfg.name} dev shell{reset}
+    Run {bold}menu{reset} to list available commands.
+  '';
+in
+{
+  # Legacy option paths; forward to agent-skills-nix.devshellSkills.<opt>.
+  imports = constants.mkRenamedOptionModules {
+    inherit lib;
+    fromPrefix = [
+      constants.legacyName
+      "devshellSkills"
+    ];
+    toPrefix = [
+      constants.name
+      "devshellSkills"
+    ];
+    optionNames = builtins.attrNames optionDecls;
+  };
+
+  options.${constants.name}.devshellSkills = optionDecls;
 
   config = {
     perSystem =

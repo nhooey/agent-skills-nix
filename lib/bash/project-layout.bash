@@ -6,8 +6,8 @@
 # names a `project_link` (claude-code: `.claude/skills`), that path is a
 # relative symlink to project_suffix (`.claude/skills -> ../.agents/skills`),
 # so every agent reads the one shared directory. The link, the lock file,
-# the `agent-skill-flake sync-project` local config file
-# (`.config/agent-skill-flake/config.local.toml`) and each skill the lock
+# the `agent-skills-nix sync-project` local config file
+# (`.config/agent-skills-nix/config.local.toml`) and each skill the lock
 # lists are ignored, one line each, in a marked block of
 # `<git-common-dir>/info/exclude` — the common dir, so every linked worktree
 # shares it, and the block lists what every worktree's lock names —
@@ -26,7 +26,7 @@
 #
 # A project_link that is a symlink resolving to project_suffix is rewritten
 # to the relative form. Any other symlink, or a file, is moved aside to
-# `<project_link>.pre-agent-skill-flake`, its target untouched, and the run
+# `<project_link>.pre-agent-skills-nix`, its target untouched, and the run
 # goes on; if that name is taken, the run stops with nothing changed.
 #
 # Caller contract:
@@ -37,15 +37,17 @@
 #   former_upstream_urls[] — former lineage URLs accepted by is_ours_live
 #   ownership.bash sourced (is_ours_live, is_ours_broken)
 
-PROJECT_LOCK_FILE=".agent-skill-flake-lock.json"
-# The in-checkout config override `agent-skill-flake sync-project` reads
+PROJECT_LOCK_FILE="$LOCK_FILE"
+# Legacy lock filename recognized during migration and exclude sync.
+LEGACY_PROJECT_LOCK_FILE="$LEGACY_LOCK_FILE"
+# The in-checkout config override `agent-skills-nix sync-project` reads
 # (see config.bash); never committed, so it is excluded with the rest.
-PROJECT_LOCAL_CONFIG=".config/agent-skill-flake/config.local.toml"
-# Every version finds the block by this exact line, so its wording stays
-# as is, though uninstall, reap and purge now rewrite the block too: a
-# version that didn't recognize it would add a second block and leave the
-# first one's stale lines in force.
+PROJECT_LOCAL_CONFIG="$LOCAL_CONFIG_RELPATH"
+# Every version finds the block by these exact legacy lines, so their
+# wording stays unchanged: a version that didn't recognize them would add
+# a second block and leave the first one's stale lines in force.
 EXCLUDE_BEGIN="# agent-skill-flake: begin (rewritten by install and reconcile)"
+# Legacy exclude block end marker; paired with EXCLUDE_BEGIN above.
 EXCLUDE_END="# agent-skill-flake: end"
 
 # Help-text paragraph for the verbs that write the layout. Prints to stdout.
@@ -82,7 +84,8 @@ project_link_entry_is_ours() {
   local dir=$1 entry=$2 name lock installed_by
   name=$(basename "$entry")
   lock="$dir/$PROJECT_LOCK_FILE"
-  if [ "$name" = "$PROJECT_LOCK_FILE" ]; then
+  [ -f "$lock" ] || lock="$dir/$LEGACY_PROJECT_LOCK_FILE"
+  if [ "$name" = "$PROJECT_LOCK_FILE" ] || [ "$name" = "$LEGACY_PROJECT_LOCK_FILE" ]; then
     [ -f "$entry" ] && [ ! -L "$entry" ]
     return
   fi
@@ -113,7 +116,7 @@ migrate_project_link_dir() {
     project_link_entry_is_ours "$dir" "$entry" || foreign+=("$(basename "$entry")")
   done
   if [ ${#foreign[@]} -gt 0 ]; then
-    printf '%s: %s is a directory holding entries agent-skill-flake did not install:\n' "$app_name" "$dir" >&2
+    printf '%s: %s is a directory holding entries %s did not install:\n' "$app_name" "$dir" "$TOOL_NAME" >&2
     for name in "${foreign[@]}"; do
       printf '  %s\n' "$name" >&2
     done
@@ -128,7 +131,9 @@ migrate_project_link_dir() {
   else
     for entry in "${entries[@]}"; do
       name=$(basename "$entry")
-      [ "$name" = "$PROJECT_LOCK_FILE" ] && continue
+      if [ "$name" = "$PROJECT_LOCK_FILE" ] || [ "$name" = "$LEGACY_PROJECT_LOCK_FILE" ]; then
+        continue
+      fi
       # The entry is a flake-owned link; one already in the target wins.
       if [ -e "$target_root/$name" ] || [ -L "$target_root/$name" ]; then
         rm -f "$entry"
@@ -136,28 +141,30 @@ migrate_project_link_dir() {
         mv "$entry" "$target_root/$name"
       fi
     done
-    if [ -f "$dir/$PROJECT_LOCK_FILE" ]; then
+    local src_lock=""
+    for src_lock in "$dir/$PROJECT_LOCK_FILE" "$dir/$LEGACY_PROJECT_LOCK_FILE"; do
+      [ -f "$src_lock" ] || continue
       if [ -f "$target_root/$PROJECT_LOCK_FILE" ]; then
         local tmp="$target_root/$PROJECT_LOCK_FILE.tmp.$$"
         jq -s '.[1] + {skills: ((.[0].skills // {}) + (.[1].skills // {}))}' \
-          "$dir/$PROJECT_LOCK_FILE" "$target_root/$PROJECT_LOCK_FILE" >"$tmp"
+          "$src_lock" "$target_root/$PROJECT_LOCK_FILE" >"$tmp"
         mv -f "$tmp" "$target_root/$PROJECT_LOCK_FILE"
-        rm -f "$dir/$PROJECT_LOCK_FILE"
+        rm -f "$src_lock"
       else
-        mv "$dir/$PROJECT_LOCK_FILE" "$target_root/$PROJECT_LOCK_FILE"
+        mv "$src_lock" "$target_root/$PROJECT_LOCK_FILE"
       fi
-    fi
+    done
     rmdir "$dir"
   fi
   printf 'migrated: %s -> %s\n' "$dir" "$target_root"
 }
 
 # move_project_link_aside <path> <what>
-# Rename a symlink or file at the link path to <path>.pre-agent-skill-flake,
+# Rename a symlink or file at the link path to <path>.pre-agent-skills-nix,
 # leaving any symlink target untouched; refuse (return 1, nothing changed)
 # if that name is taken.
 move_project_link_aside() {
-  local path=$1 what=$2 aside="$1.pre-agent-skill-flake"
+  local path=$1 what=$2 aside="$1$BACKUP_SUFFIX"
   if [ -e "$aside" ] || [ -L "$aside" ]; then
     printf '%s: %s is %s, and %s already exists; nothing was changed.\n' \
       "$app_name" "$path" "$what" "$aside" >&2
@@ -186,10 +193,18 @@ sync_project_excludes() {
   # is found at the same place in it.
   prefix=$(git -C "$project_root" rev-parse --show-prefix 2>/dev/null || true)
 
-  local -a locks=("$target_root/$PROJECT_LOCK_FILE")
+  local -a locks=(
+    "$target_root/$PROJECT_LOCK_FILE"
+    "$target_root/$LEGACY_PROJECT_LOCK_FILE"
+  )
   while IFS= read -r wt; do
     case "$wt" in
-    "worktree "*) locks+=("${wt#worktree }/$prefix$project_suffix/$PROJECT_LOCK_FILE") ;;
+    "worktree "*)
+      locks+=(
+        "${wt#worktree }/$prefix$project_suffix/$PROJECT_LOCK_FILE"
+        "${wt#worktree }/$prefix$project_suffix/$LEGACY_PROJECT_LOCK_FILE"
+      )
+      ;;
     esac
   done < <(git -C "$project_root" worktree list --porcelain 2>/dev/null || true)
 
