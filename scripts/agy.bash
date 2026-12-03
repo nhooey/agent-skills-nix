@@ -19,7 +19,9 @@
 #   4. lists `/.agents/skills.json` once in the repository's shared
 #      info/exclude, outside any marked block;
 #   5. execs the next `agy` on PATH that isn't this program, with
-#      `--add-dir <folder>` for each entry, then the original arguments.
+#      `--add-dir <folder>` for each entry, then the original arguments,
+#      through `nix-devshell-cached-exports --exec --` when that tool is
+#      on PATH and advertises `--exec` in `--help`.
 # Without `.agents/skills/` it execs the real `agy` unchanged.
 # Wrapped by scripts/default.nix (writeShellApplication).
 
@@ -121,11 +123,16 @@ main() {
     ensure_excluded "$root"
   fi
 
-  local agy flags=() folder
+  local agy help_text flags=() folder
   agy=$(real_agy) || die "no other agy on PATH to run"
   for folder in "${folders[@]}"; do
     flags+=(--add-dir "$folder")
   done
+  if command -v nix-devshell-cached-exports >/dev/null 2>&1 &&
+    help_text=$(nix-devshell-cached-exports --help 2>/dev/null) &&
+    [[ $help_text == *"--exec"* ]]; then
+    exec nix-devshell-cached-exports --exec -- "$agy" "${flags[@]}" "$@"
+  fi
   exec "$agy" "${flags[@]}" "$@"
 }
 
