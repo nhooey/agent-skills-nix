@@ -159,7 +159,7 @@ let
 
   # Assemble the attrset passed to `renameFn`. `source` is the *skill's*
   # origin repo (the consumer fills it from their own flake `self` +
-  # owner/repo); `toolingProvenance` is the agent-skill-flake lineage that
+  # owner/repo); `toolingProvenance` is the agent-skills-nix lineage that
   # built the tooling (already threaded everywhere as `provenance`).
   # Kept distinct on purpose: in a marketplace flake the skills and the
   # build tooling routinely live in different repos.
@@ -356,7 +356,7 @@ let
       # `.<name>-wrapped`. Only the Nix-built install is wrapped: a copy of
       # the source tree runs the scripts against the user's own PATH.
       scriptInputs ? [ ],
-      # Provenance from lib/default.nix: which agent-skill-flake lineage built
+      # Provenance from lib/default.nix: which agent-skills-nix lineage built
       # this, what rev / dirty state, and the source narHash for
       # differentiation across dirty builds. Written verbatim into the
       # `.agent-skill-flake-managed.json` sentinel so reconcile/reap can decide

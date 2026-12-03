@@ -1,4 +1,4 @@
-# agent-skill-flake
+# agent-skills-nix
 
 A Nix flake library that builds installable flakes from agent-skill
 directories (`lib.mkSkillFlake`, `lib.mkAllSkillsFlake`, the aggregate and

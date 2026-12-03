@@ -19,15 +19,15 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     systems.url = "github:nix-systems/default";
 
-    agent-skill-flake = {
+    agent-skills-nix = {
       url = "@UPSTREAM_URL@";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
 
   outputs =
-    { nixpkgs, agent-skill-flake, ... }@inputs:
-    agent-skill-flake.lib.mkDevshellSkillsFlake {
+    { nixpkgs, agent-skills-nix, ... }@inputs:
+    agent-skills-nix.lib.mkDevshellSkillsFlake {
       inherit nixpkgs;
       systems = import inputs.systems;
       name = "@NAME@-devshell";

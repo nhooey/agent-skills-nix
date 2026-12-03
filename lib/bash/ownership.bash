@@ -1,5 +1,5 @@
 # Shared bash helpers used by reap, reconcile, and uninstall to identify
-# which `$target_root` entries are "ours" (built by this agent-skill-flake
+# which `$target_root` entries are "ours" (built by this agent-skills-nix
 # lineage). The check is layered:
 #   1. If the symlink target is live, read `.agent-skill-flake-managed.json` and
 #      verify `managedBy` equals `upstream_url` or an entry in
@@ -10,7 +10,7 @@
 #      its flat root (`claude-skill-<tag>-<name>`), or the legacy shared
 #      `claude-skill-<name>`. This is a naming-convention
 #      signal — single-lineage assumption: a user with forks of
-#      agent-skill-flake could see false-positives across lineages.
+#      agent-skills-nix could see false-positives across lineages.
 #   3. If the symlink target is broken and no GC root names it, accept a
 #      lock entry written before installs recorded `managedBy`: the
 #      directory's lock lists <name> with no `managedBy`, and the link

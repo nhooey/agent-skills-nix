@@ -24,7 +24,7 @@
 #
 # Usage:
 #
-#   agent-skill-flake.lib.mkSkillsEnv {
+#   agent-skills-nix.lib.mkSkillsEnv {
 #     pkgs = nixpkgs.legacyPackages.${system};
 #     name = "agent-skills-git-all";
 #     skills = map (n: base.packages.${system}."agent-skill-${n}") [

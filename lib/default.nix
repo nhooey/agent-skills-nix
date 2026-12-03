@@ -7,7 +7,7 @@ let
   # that wants its own lineage passes its own `upstreamUrl` (or edits this
   # string and clears `defaultFormerUpstreamUrls`) — `init` consumes this
   # value, it does not rewrite it.
-  defaultUpstreamUrl = "github:nhooey/agent-skill-flake";
+  defaultUpstreamUrl = "github:nhooey/agent-skills-nix";
 
   # Former lineage URLs that ownership checks (`is_ours_live`) accept
   # alongside `upstreamUrl`. Applied only when `upstreamUrl` is this
@@ -45,7 +45,7 @@ let
   # rather than a hardcoded list. Threaded into every builder as the default
   # for `systems`, so the fanout is never an inline platform list and
   # downstream consumers can retarget it by overriding the `systems` input
-  # (`agent-skill-flake.inputs.systems.follows = "systems"`) without forking.
+  # (`agent-skills-nix.inputs.systems.follows = "systems"`) without forking.
   defaultSystems = import self.inputs.systems;
 
   # Marketplace / aggregation helpers. Defined in their own module so

@@ -5,7 +5,7 @@
 # `home-manager-module.nix`) — `system.userActivationScripts`, the previous
 # integration point, was removed in nix-darwin 25.05, and the activation is
 # inherently per-user anyway. This shim exists so darwin configurations can
-# wire agent-skill-flake with one import.
+# wire agent-skills-nix with one import.
 #
 # Requires home-manager's nix-darwin integration
 # (`inputs.home-manager.darwinModules.home-manager`) to be imported by the
@@ -16,7 +16,7 @@
 #
 #   modules = [
 #     inputs.home-manager.darwinModules.home-manager
-#     inputs.agent-skill-flake.darwinModules.default
+#     inputs.agent-skills-nix.darwinModules.default
 #     {
 #       services.agent-skill-flake = {
 #         enable = true;

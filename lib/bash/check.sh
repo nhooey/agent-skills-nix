@@ -69,7 +69,7 @@ if [ -d "$gc_store_dir" ]; then
   done < <(find "$gc_store_dir" -mindepth 1 -maxdepth 1 -type l -printf '%f\t%l\n')
 fi
 
-# The entries agent-skill-flake installed here, from the lock.
+# The entries agent-skills-nix installed here, from the lock.
 lock=$(lock_path)
 installed=()
 if [ -f "$lock" ]; then

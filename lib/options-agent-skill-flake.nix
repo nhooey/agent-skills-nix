@@ -1,4 +1,4 @@
-# Shared option declarations for the agent-skill-flake consumer modules.
+# Shared option declarations for the agent-skills-nix consumer modules.
 #
 # Both the home-manager module (`programs.agent-skill-flake.*`) and the
 # nix-darwin shim (`services.agent-skill-flake.*`, which forwards values into

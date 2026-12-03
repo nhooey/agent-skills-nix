@@ -137,7 +137,7 @@ gc_root_record() {
 }
 
 # flat_gc_root <name> [<target-dir>]  ->  the flat per-target root an
-# install from an agent-skill-flake rev before the shared layout made:
+# install from an agent-skills-nix rev before the shared layout made:
 # $GCROOTS_DIR/claude-skill-<tag>-<name>.
 flat_gc_root() {
   local name=$1 dir=${2:-$CUSTOM_TARGET}

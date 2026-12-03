@@ -112,7 +112,7 @@ out=$(find . -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name __pycache__ -p
 [ -n "$out" ] || problems+=("$skills_dir: holds no skill folder (skills-exist)")
 
 # ── No folder in it starts with a dot ───────────────────────────────────
-# agent-skill-flake builds each folder in the skills folder that holds a
+# agent-skills-nix builds each folder in the skills folder that holds a
 # SKILL.md as a skill and searches the others for skills, whatever its
 # name, while the checks pass over a folder whose name starts with a dot.
 # A link isn't followed there, and a file, such as a .gitkeep, is no skill.

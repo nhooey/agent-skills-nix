@@ -6,7 +6,7 @@
 # entry's path relative to the skill folder, its kind (directory, file,
 # executable file, or symlink with its target) and each file's bytes, in
 # C-locale order. The sentinel ($SENTINEL_FILE) is left out, since it
-# records which agent-skill-flake built the copy, not what the copy holds.
+# records which agent-skills-nix built the copy, not what the copy holds.
 #
 # A hash reads `<scheme>:<hex>`, where the scheme ($CONTENT_HASH_SCHEME)
 # names how it was computed. A change to what the hash covers takes a new

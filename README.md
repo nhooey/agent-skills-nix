@@ -1,4 +1,4 @@
-# agent-skill-flake
+# agent-skills-nix
 
 A tiny Nix flake providing two functions for building installable Nix flakes
 from [Claude Code agent-skill][skills] directories:
@@ -25,13 +25,13 @@ A per-skill `flake.nix` is ten lines:
   description = "my-skill: Claude Code skill for X";
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    agent-skill-flake = {
-      url = "github:nhooey/agent-skill-flake";
+    agent-skills-nix = {
+      url = "github:nhooey/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
-  outputs = { nixpkgs, agent-skill-flake, ... }:
-    agent-skill-flake.lib.mkSkillFlake {
+  outputs = { nixpkgs, agent-skills-nix, ... }:
+    agent-skills-nix.lib.mkSkillFlake {
       inherit nixpkgs;
       skillName = "my-skill";
       src = ./.;
@@ -62,7 +62,7 @@ invocation — there is no implicit default. See
 ### `mkSkillFlake` API
 
 ```nix
-agent-skill-flake.lib.mkSkillFlake {
+agent-skills-nix.lib.mkSkillFlake {
   nixpkgs        = <flake input>;
   skillName      = "my-skill";
   src            = ./.;
@@ -124,15 +124,15 @@ Returns an attrset suitable for use as a flake's `outputs`:
 
 By default every builder fans out over the [`nix-systems/default`][nix-systems]
 set — the library never hardcodes a platform list. Retarget it without
-forking by pointing agent-skill-flake's `systems` input at your own:
+forking by pointing agent-skills-nix's `systems` input at your own:
 
 ```nix
 inputs = {
   systems.url = "github:nix-systems/x86_64-linux";   # or any nix-systems fork / subset
-  agent-skill-flake = {
-    url = "github:nhooey/agent-skill-flake";
+  agent-skills-nix = {
+    url = "github:nhooey/agent-skills-nix";
     inputs.nixpkgs.follows = "nixpkgs";
-    inputs.systems.follows = "systems";              # agent-skill-flake tracks your set
+    inputs.systems.follows = "systems";              # agent-skills-nix tracks your set
   };
 };
 ```
@@ -141,7 +141,7 @@ Or pass `systems` directly at the call site — `import systems` from your own
 input, or an explicit list:
 
 ```nix
-agent-skill-flake.lib.mkSkillFlake {
+agent-skills-nix.lib.mkSkillFlake {
   inherit nixpkgs;
   systems   = import systems;   # your own nix-systems input (a list literal also works)
   skillName = "my-skill";
@@ -161,13 +161,13 @@ The top-level repo flake stays ~10 lines:
   description = "nix-skills: Claude Code skills marketplace";
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    agent-skill-flake = {
-      url = "github:nhooey/agent-skill-flake";
+    agent-skills-nix = {
+      url = "github:nhooey/agent-skills-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
-  outputs = { nixpkgs, agent-skill-flake, ... }:
-    agent-skill-flake.lib.mkAllSkillsFlake {
+  outputs = { nixpkgs, agent-skills-nix, ... }:
+    agent-skills-nix.lib.mkAllSkillsFlake {
       inherit nixpkgs;
       skillsDir = ./skills;
     };
@@ -195,7 +195,7 @@ exactly the same machinery as the single-skill installer.
 ### `mkAllSkillsFlake` API
 
 ```nix
-agent-skill-flake.lib.mkAllSkillsFlake {
+agent-skills-nix.lib.mkAllSkillsFlake {
   nixpkgs        = <flake input>;
   skillsDir      = ./skills;
   # optional:
@@ -320,7 +320,7 @@ effective skill name (post-`renameFn`), so the source value doesn't have to
 match `skillName` / the directory — see the next section.
 
 Beside the content, `.agent-skill-flake-managed.json` (the sentinel)
-records which agent-skill-flake built the skill, and its `contentHash`:
+records which agent-skills-nix built the skill, and its `contentHash`:
 a hash of the skill folder's paths, file kinds and bytes, without the
 sentinel, written `v1:sha256:<hex>`, where `v1:sha256` names how it was
 computed. It is taken before `scriptInputs` and the build's shebang
@@ -344,7 +344,7 @@ from a context attrset to the effective name — not a fixed string, so a
 derived name can encode where the skill came from:
 
 ```nix
-agent-skill-flake.lib.mkAllSkillsFlake {
+agent-skills-nix.lib.mkAllSkillsFlake {
   inherit nixpkgs;
   skillsDir = ./skills;
   source = {                       # from YOUR flake's `self` + owner/repo
@@ -377,7 +377,7 @@ The context passed to `renameFn`:
     lastModifiedCompact;            # "YYYYMMDD"    (UTC)
   };
 
-  tooling = {                       # the agent-skill-flake lineage that built it
+  tooling = {                       # the agent-skills-nix lineage that built it
     owner; repo; url; rev; shortRev; dirty; narHash;
   };
 }
@@ -431,7 +431,7 @@ old name; chaining wrappers compounds the prefix.
 
 ```nix
 # Wrap a single skill:
-agent-skill-flake.lib.withNamePrefix {
+agent-skills-nix.lib.withNamePrefix {
   pkgs       = nixpkgs.legacyPackages.${system};
   namePrefix = "gstack";
   skill      = inputs.someones-skills.packages.${system}.agent-skill-foo;
@@ -439,10 +439,10 @@ agent-skill-flake.lib.withNamePrefix {
 # → drv with passthru.flakeSkillName = "gstack-foo"
 
 # Wrap a skills env (every member gets the same prefix):
-agent-skill-flake.lib.withNamePrefix {
+agent-skills-nix.lib.withNamePrefix {
   pkgs       = nixpkgs.legacyPackages.${system};
   namePrefix = "superpowers";
-  skill      = agent-skill-flake.lib.mkSkillsEnv {
+  skill      = agent-skills-nix.lib.mkSkillsEnv {
     inherit pkgs;
     name   = "their-pack";
     skills = [ inputs.someones-skills.packages.${system}.agent-skill-foo
@@ -491,7 +491,7 @@ already-built `[ { name; drv; } ]` list, resolving the agent profile for
 you.
 
 ```nix
-agent-skill-flake.lib.mkInstaller {
+agent-skills-nix.lib.mkInstaller {
   inherit nixpkgs system;
   appName = "my-pack";                 # → bin/install-my-pack
   skills  = [ { name = "foo"; drv = fooDrv; }
@@ -512,7 +512,7 @@ Prefix-wraps every skill package a source exposes, returning
 `[ { name; drv; } ]` records keyed by the prefixed name.
 
 ```nix
-agent-skill-flake.lib.withNamePrefixSource {
+agent-skills-nix.lib.withNamePrefixSource {
   inherit nixpkgs system;
   namePrefix    = "superpowers";
   source        = inputs.superpowers;  # has .packages.<system>
@@ -531,7 +531,7 @@ sealed against un-prefixed names at build time, so a fresh one is built
 over the wrapped set.
 
 ```nix
-agent-skill-flake.lib.mkPrefixedInstaller {
+agent-skills-nix.lib.mkPrefixedInstaller {
   inherit nixpkgs system;
   source     = inputs.superpowers;
   namePrefix = "superpowers";
@@ -547,7 +547,7 @@ Independent of any devshell, so a consumer can assemble its own startup
 script / Makefile / app. Covers prefix-or-not and all-or-subset.
 
 ```nix
-agent-skill-flake.lib.installCommandFor {
+agent-skills-nix.lib.installCommandFor {
   inherit nixpkgs system;
   source = inputs.nix-skills;
   prefix ? null;        # null → the source's own install app
@@ -567,7 +567,7 @@ a combined app suite over the union, and a devshell-ready
 
 ```nix
 let
-  agg = agent-skill-flake.lib.mkAggregateSkillsFlake {
+  agg = agent-skills-nix.lib.mkAggregateSkillsFlake {
     inherit nixpkgs;
     skillsDir     = ./skills;            # optional local skills (base)
     source        = { owner = "you"; };  # base owner → namespaces the base keys
@@ -596,7 +596,7 @@ It returns:
 | Field            | Shape                  | Meaning |
 |------------------|------------------------|---------|
 | `packages`       | `forAllSystems` attrset | base per-skill keys + base `default`/`<name>` aggregates + every source's `packagePrefix`-keys, merged. Sources contribute **only** skill keys — their own `default`/aggregate keys are filtered out, so they can't clobber the base aggregate. Two sources contributing the same key (different skills) is a hard error; disambiguate with a per-source `prefix`. |
-| `apps`           | `forAllSystems` attrset | the combined `install`/`uninstall`/`preview`/`reap`/`purge`/`reconcile` apps over the **union** (base + every source), all under `<verb>-${name}`. `reconcile` converges the target to the whole union; `purge` tears the whole lineage's slice out of a scope (see [Retiring agent-skill-flake](#retiring-agent-skill-flake)). |
+| `apps`           | `forAllSystems` attrset | the combined `install`/`uninstall`/`preview`/`reap`/`purge`/`reconcile` apps over the **union** (base + every source), all under `<verb>-${name}`. `reconcile` converges the target to the whole union; `purge` tears the whole lineage's slice out of a scope (see [Retiring agent-skills-nix](#retiring-agent-skills-nix)). |
 | `reconcileScript`| `system → string`       | the declarative dev-shell one-liner: `reconcile-${name} --scope=project`. A single command (one owner of the target). |
 
 `sources` entries are `{ source; skills ? null; pack ? null; prefix ? null; }`:
@@ -628,7 +628,7 @@ symlinks, so when a skill is **renamed or dropped** from the
 declared set its stale symlink lingers — e.g. after superpowers skills
 gained a `superpowers-` prefix, the old un-prefixed `brainstorming` would
 survive next to the new `superpowers-brainstorming`. A per-source
-`reconcile` can't fix this either: every source shares one `agent-skill-flake`
+`reconcile` can't fix this either: every source shares one `agent-skills-nix`
 lineage, so any one source's reconcile would sweep the *other* sources'
 skills as strays.
 
@@ -666,7 +666,7 @@ aggregate's skills.
 
 ```nix
 let
-  authoring = agent-skill-flake.lib.mkCombination {
+  authoring = agent-skills-nix.lib.mkCombination {
     inherit nixpkgs;
     name    = "skillspkgs-authoring";   # reconcile ownership appName
     envName = "agent-skills-authoring"; # home-manager env package name
@@ -703,8 +703,8 @@ flake is itself a valid `{ source = …; }` for further composition), and
 
 ```nix
 # skills-devshell/flake.nix
-outputs = { nixpkgs, agent-skill-flake, ... }@inputs:
-  agent-skill-flake.lib.mkDevshellSkillsFlake {
+outputs = { nixpkgs, agent-skills-nix, ... }@inputs:
+  agent-skills-nix.lib.mkDevshellSkillsFlake {
     inherit nixpkgs;
     systems = import inputs.systems;
     name    = "myrepo-devshell";     # reconcile-ownership appName (the single owner)
@@ -795,7 +795,7 @@ Params (all optional): `dir` (`"skills-devshell"`), `scope` (`"project"`),
 or `[ "--ignore-personal-scope" ]`; see
 [A skill the personal scope already holds](#a-skill-the-personal-scope-already-holds).
 The `<dir>` sub-flake has its own lock, so it must lock an
-agent-skill-flake whose reconcile has these flags: an older one refuses
+agent-skills-nix whose reconcile has these flags: an older one refuses
 them as unexpected arguments, and every dev-shell entry fails).
 Every reconcile run sets `AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND` to
 `update-skills-devshell`, the command a warning about a skill that differs
@@ -839,7 +839,7 @@ Run the scaffolder from your repo's root to write the boilerplate that
 *can't* live in this library:
 
 ```bash
-nix run github:nhooey/agent-skill-flake#init
+nix run github:nhooey/agent-skills-nix#init
 ```
 
 Why a scaffolder rather than more library? A flake's `inputs` must be static
@@ -851,7 +851,7 @@ writes exactly that, idempotently and without clobbering:
 - `skills-devshell/flake.nix` — a sub-flake calling
   [`mkDevshellSkillsFlake`](#mkdevshellskillsflake) with its `name` derived
   from your `git remote get-url origin` (falling back to the directory
-  basename) and `agent-skill-flake.url` pointed at this lineage. The sub-flake's
+  basename) and `agent-skills-nix.url` pointed at this lineage. The sub-flake's
   reconcile-owner `name` gets a `-devshell` suffix (`<repo>-devshell`) while the
   root `devshellSkills` `name` in the printed snippet is the bare `<repo>`, so
   the two differing names are expected. You fill in its `sources` and run
@@ -884,9 +884,9 @@ The root-side wiring is two splices, both produced by
 repo-agnostic `skills`-category commands live in one place:
 
 ```nix
-# main flake.nix — needs only agent-skill-flake as an input (a zero-skill-input
+# main flake.nix — needs only agent-skills-nix as an input (a zero-skill-input
 # leaf lib), NOT the sub-flake or any skill source.
-let devshellSkills = agent-skill-flake.lib.devshellSkillsHook { };
+let devshellSkills = agent-skills-nix.lib.devshellSkillsHook { };
 in {
   # numtide/devshell shown; a plain mkShell uses shellHook for the startup line.
   devshell.startup.install-skills.text = devshellSkills.startup;          # reconcile on `nix develop`
@@ -900,7 +900,7 @@ this repo's canonical pair:**
 
 - [`skills-devshell/flake.nix`](skills-devshell/flake.nix) — the sub-flake.
   Adapt its `sources` to the skill set you want, and point its
-  `agent-skill-flake.url` at `github:nhooey/agent-skill-flake` (this repo
+  `agent-skills-nix.url` at `github:nhooey/agent-skills-nix` (this repo
   uses `path:..` only because it dogfoods its own in-progress lib).
 - [`flake.nix`](flake.nix) — the root-side `devshellSkillsHook` wiring shown
   above, in context.
@@ -919,10 +919,10 @@ a [flake-parts](https://flake.parts) module that collapses all of it to one
 import plus an options block:
 
 ```nix
-# main flake.nix (flake-parts) — agent-skill-flake is the only input needed
+# main flake.nix (flake-parts) — agent-skills-nix is the only input needed
 # for the dev shell; NO `devshell` input, NO hand-rolled devshells.default.
 {
-  imports = [ inputs.agent-skill-flake.flakeModules.devshellSkills ];
+  imports = [ inputs.agent-skills-nix.flakeModules.devshellSkills ];
   agent-skill-flake.devshellSkills.name = "my-repo";
 
   # Repo-specific packages/commands still go on devshells.default directly —
@@ -943,7 +943,7 @@ flake without a skills folder. `treefmt` is deliberately not bundled, since
 real consumers diverge on it.
 
 - **No `devshell` input required.** The exported module bundles
-  agent-skill-flake's own `inputs.devshell.flakeModule`. **Caveat:** if you
+  agent-skills-nix's own `inputs.devshell.flakeModule`. **Caveat:** if you
   already import your own `inputs.devshell.flakeModule`, drop it — importing a
   second, differently-pinned devshell module loads both and merges
   `devshells.default` (redundant at best, version-skew at worst).
@@ -962,7 +962,7 @@ Options under `agent-skill-flake.devshellSkills`:
 | `scope` | `"project"` | Install scope passed to the reconcile / removal apps. |
 | `reconcileApp` | `"reconcile"` | Sub-flake app run on `nix develop` to converge the set. |
 | `removeApp` | `"purge"` | Sub-flake app `reap-skills` invokes to remove the whole set; `reap-skills`' arguments (e.g. `--yes`) pass through to it. |
-| `reconcileArgs` | `[ ]` | Arguments added to every run of `reconcileApp`, such as `[ "--strict" ]` or `[ "--ignore-personal-scope" ]` (see [A skill the personal scope already holds](#a-skill-the-personal-scope-already-holds)). The `<dir>` sub-flake must lock an agent-skill-flake whose reconcile has these flags, or every dev-shell entry fails. |
+| `reconcileArgs` | `[ ]` | Arguments added to every run of `reconcileApp`, such as `[ "--strict" ]` or `[ "--ignore-personal-scope" ]` (see [A skill the personal scope already holds](#a-skill-the-personal-scope-already-holds)). The `<dir>` sub-flake must lock an agent-skills-nix whose reconcile has these flags, or every dev-shell entry fails. |
 | `includeStandardCommands` | `true` | Prepend the ci/dev/maintenance trio; the three `skills` commands are always included. |
 | `rootCheckDependencies` | `true` | Root the repository's check dependencies against garbage collection on entry, in the background, and add the `root-check-dependencies` command (see [Check dependencies kept from garbage collection](#check-dependencies-kept-from-garbage-collection)). `false` drops both. |
 
@@ -1039,7 +1039,7 @@ that failed, and a `walkable-scripts` line holding find's own words for it.
 | Check | Rule | Fails when |
 |---|---|---|
 | both | `skills-exist` | The skills folder holds no skill folder: a folder, not a link, whose name doesn't start with a dot and isn't `__pycache__`. |
-| `skill-layout` | `dot-folders` | A folder directly in the skills folder has a name starting with a dot, such as `skills/.x/`. The checks pass over it, while agent-skill-flake builds it as a skill when it holds a SKILL.md and looks for skills in it otherwise. A file, such as `.gitkeep`, and a link pass. |
+| `skill-layout` | `dot-folders` | A folder directly in the skills folder has a name starting with a dot, such as `skills/.x/`. The checks pass over it, while agent-skills-nix builds it as a skill when it holds a SKILL.md and looks for skills in it otherwise. A file, such as `.gitkeep`, and a link pass. |
 | `skill-layout` | `test-folders` | A folder named in `test-folders`, or a link of that name, whatever it points at, sits anywhere under the skills folder. Tests go in `tests/<skill>/`. |
 | `skill-layout` | `test-files` | A file matching a pattern in `test-files`, or a link of such a name, whatever it points at, sits anywhere under the skills folder. |
 | `skill-layout` | `standard-library-imports` | A skill's Python script, `scripts/**/*.py`, imports a module that is neither in the standard library of the Python the check is built with nor a `.py` file in the script's own folder, or holds a comment with `pylint:` in it, such as `# pylint: disable=import-error` or `# pylint: skip-file`, which could hide one. A folder beside the script, a package or a namespace package, linked or not, fails, under `standard-library-names` when it has the name of a module in the checking Python's standard library; one named after a removed module is not enforced (see below). Text in a string is no comment. |
@@ -1096,7 +1096,7 @@ on macOS or Linux, fails.
 The `skill-flake` rule reads a skill's `skillName` by calling its flake's
 `outputs` with a stand-in `mkSkillFlake` that returns its arguments, and empty
 sets for every other input, so the flake builds nothing. It reads this form,
-where `outputs` names agent-skill-flake's input `agent-skill-flake` and reads
+where `outputs` names agent-skills-nix's input `agent-skill-flake` and reads
 no other input outside the arguments it passes on:
 
 ```nix
@@ -1122,7 +1122,7 @@ its root. It names only what it changes: tables merge key by key, and a list
 or other value replaces the default whole. A key that isn't a setting, or a
 value of the wrong type, fails evaluation. The file is data that only the
 checks read, so a repository can add it before its `flake.lock` reaches a
-version of agent-skill-flake with the checks.
+version of agent-skills-nix with the checks.
 
 ```toml
 # skill-checks.toml
@@ -1150,11 +1150,11 @@ them and builds the checks, and the scripts in
 [`lib/bash/`](lib/bash/skill-layout-check.sh) apply the rules.
 
 To run the checks against a skill repository's checkout before its lock
-moves to a version with them, point its `agent-skill-flake` input at a
+moves to a version with them, point its `agent-skills-nix` input at a
 checkout of this repository:
 
 ```bash
-nix flake check --override-input agent-skill-flake path:/path/to/agent-skill-flake --no-write-lock-file
+nix flake check --override-input agent-skills-nix path:/path/to/agent-skills-nix --no-write-lock-file
 ```
 
 ## Install scope
@@ -1201,7 +1201,7 @@ At project scope, `install` and `reconcile` also keep the repo layout:
   links the flake manages, and are ignored like its skills. A repo that doesn't want skills
   committed can refuse them with its own hook or a repository rule.
 - **An existing `.claude/skills/` directory.** If every entry in it was
-  installed by agent-skill-flake (judged as `reconcile` judges ownership:
+  installed by agent-skills-nix (judged as `reconcile` judges ownership:
   the lock's `installedBy`, the sentinel's `managedBy`, or a matching GC
   root), its entries move to `.agents/skills/` and the directory becomes
   the symlink. If it holds anything else, the run exits non-zero, lists the
@@ -1272,7 +1272,7 @@ both copies are in the Nix store and their sentinels record a
 `contentHash` of the same scheme (see [Build behavior](#build-behavior)),
 those are compared, and the store path, the sentinel's `version` and
 `managedByRev` take no part. Otherwise, as for a copy built by an
-agent-skill-flake that didn't record the hash, or one outside the store,
+agent-skills-nix that didn't record the hash, or one outside the store,
 both folders are hashed as they stand, computed the same way. That
 fallback sees the store paths the build wrote into the scripts (patched
 shebangs, `scriptInputs`' PATH lines and wrappers), so the same source
@@ -1399,7 +1399,7 @@ The Nix-native install. Three things happen:
    copy the gcroots dir again from the original, keeping the hard
    links.
 
-   An agent-skill-flake rev from before the shared layout, which a dev
+   An agent-skills-nix rev from before the shared layout, which a dev
    shell's `skills-devshell/flake.lock` may still pin, writes flat roots
    straight in the gcroots dir instead:
    `claude-skill-<target-hash>-<skillName>` and its `.previous`, beside
@@ -1419,7 +1419,7 @@ The Nix-native install. Three things happen:
    root, until `prune-gc-roots` finds the skill no longer linked.
 
    Records and flat roots with no record of their dir can't be traced to
-   it this way, such as those an older agent-skill-flake writes from a
+   it this way, such as those an older agent-skills-nix writes from a
    dev shell that pins a rev without such records. `prune-gc-roots` finds
    the targets that still exist, by their lock files under `$HOME` and
    each `--search=<dir>`, by their records and at the personal scope, and
@@ -1433,8 +1433,8 @@ The Nix-native install. Three things happen:
    and records: no store path, and no garbage collection.
 
    ```sh
-   nix run --refresh github:nhooey/agent-skill-flake#prune-gc-roots              # list, with counts
-   nix run --refresh github:nhooey/agent-skill-flake#prune-gc-roots -- --delete  # remove them
+   nix run --refresh github:nhooey/agent-skills-nix#prune-gc-roots              # list, with counts
+   nix run --refresh github:nhooey/agent-skills-nix#prune-gc-roots -- --delete  # remove them
    ```
 
    `--refresh` skips Nix's cached copy of the branch: a `prune-gc-roots`
@@ -1496,8 +1496,8 @@ you configured for a repository into that repository's project scope. It
 needs no Home Manager and no change to the repository.
 
 ```sh
-nix run github:nhooey/agent-skill-flake#agent-skill-flake -- apply
-nix profile install github:nhooey/agent-skill-flake#agent-skill-flake   # puts it on PATH for the hook
+nix run github:nhooey/agent-skills-nix#agent-skill-flake -- apply
+nix profile install github:nhooey/agent-skills-nix#agent-skill-flake   # puts it on PATH for the hook
 ```
 
 ### The files
@@ -1667,7 +1667,7 @@ likely each is to bite and how quiet the failure is.
 using **its own** `flake.lock`. The `inputs.<x>.follows` you declared only
 applies when you reach the input through *your* evaluation. So
 `nix run ${superpowers}#install` builds an installer against superpowers'
-pinned `agent-skill-flake`, not yours — defeating the `follows` and risking a
+pinned `agent-skills-nix`, not yours — defeating the `follows` and risking a
 double-evaluated, mismatched toolchain.
 
 **Do instead:** reference the already-resolved app path from your own
@@ -1765,7 +1765,7 @@ workspace `.agents/skills.json` naming those absolute folders loads the
 skills at their store paths. `packages.agy` does both:
 
 ```bash
-nix run github:nhooey/agent-skill-flake#agy -- --print 'hello'
+nix run github:nhooey/agent-skills-nix#agy -- --print 'hello'
 ```
 
 - It finds the repository root, takes the parent folder of each
@@ -1808,20 +1808,20 @@ the symlink and the lock entry, but leaves the records, and so their
 roots, until `prune-gc-roots` finds the skill no longer linked.
 
 It refuses to touch entries it can't confidently identify as managed by
-this agent-skill-flake lineage (the sentinel must say `managedBy=<this
+this agent-skills-nix lineage (the sentinel must say `managedBy=<this
 lineage>`, or — if the symlink target has been GC'd — a GC root for it
 must exist as a naming-convention fallback: the target's own record
 `claude-skills/targets/<target-hash>/<name>` or flat root
 `claude-skill-<target-hash>-<name>`, or a legacy `claude-skill-<name>`). A user's hand-rolled
 `~/.claude/skills/foo` directory is therefore safe even if `foo`
-happens to match a agent-skill-flake skill name.
+happens to match an agent-skills-nix skill name.
 
 For `--profile`-mode installs, `nix run .#uninstall` removes the
 user-facing symlink + lock entry, but the entry stays in the Nix
 profile. Run `nix profile remove` separately to drop it from the
 profile.
 
-## Retiring agent-skill-flake
+## Retiring agent-skills-nix
 
 Dropping a skill from a declared set is self-healing — `reconcile` owns the
 entry by `appName` and sweeps it on the next run. Deleting the hook itself
@@ -1833,8 +1833,8 @@ block, since `config` is gated on `enable`), or, once no hook is left, run
 `purge`:
 
 ```sh
-nix run github:nhooey/agent-skill-flake#purge -- --scope=personal   # clears ~/.claude/skills/
-nix run github:nhooey/agent-skill-flake#purge -- --scope=project    # clears <repo>/.agents/skills/
+nix run github:nhooey/agent-skills-nix#purge -- --scope=personal   # clears ~/.claude/skills/
+nix run github:nhooey/agent-skills-nix#purge -- --scope=project    # clears <repo>/.agents/skills/
 nix run .#purge -- --scope=project --dry-run                   # list what would go; change nothing
 nix run .#purge -- --scope=personal --yes                      # skip the confirmation prompt
 ```
@@ -1852,7 +1852,7 @@ refuses).
 ## Lock file
 
 `<target>/.agent-skill-flake-lock.json` is a single-file index of every skill
-this agent-skill-flake lineage has installed under that target. Same data as
+this agent-skills-nix lineage has installed under that target. Same data as
 the per-skill sentinels (`<target>/<name>/.agent-skill-flake-managed.json`),
 indexed by name so you can `cat` it for an overview:
 
@@ -1862,7 +1862,7 @@ indexed by name so you can `cat` it for an overview:
   "skills": {
     "garnix-ci": {
       "schemaVersion": 2,
-      "managedBy": "github:nhooey/agent-skill-flake",
+      "managedBy": "github:nhooey/agent-skills-nix",
       "managedByRev": "abc123...",
       "managedByDirty": false,
       "managedByNarHash": "sha256-...",
@@ -1918,7 +1918,7 @@ The defaults target Claude Code's `~/.claude/skills/` directory via the
 same skill format, pick a different `agent`:
 
 ```nix
-agent-skill-flake.lib.mkSkillFlake {
+agent-skills-nix.lib.mkSkillFlake {
   inherit nixpkgs;
   skillName = "my-skill";
   src       = ./.;
