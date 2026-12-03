@@ -1,9 +1,9 @@
 # Bash helpers for the aggregate lock file at
-# `$target_root/.agent-skill-flake-lock.json`. The lock is a denormalized index
+# `$target_root/.agent-skills-nix-lock.json`. The lock is a denormalized index
 # of installed skills (one entry per `$target_root/<skillName>`) drawn from
-# each skill's per-install `.agent-skill-flake-managed.json` sentinel — same
-# data, indexed by name for human inspection (`cat $target_root/.flake-
-# skills-lock.json`). It is descriptive, not authoritative; install and
+# each skill's per-install `.agent-skills-nix-managed.json` sentinel — same
+# data, indexed by name for human inspection (`cat $target_root/.agent-skills-
+# nix-lock.json`). It is descriptive, not authoritative; install and
 # reconcile rebuild it from the symlinks + sentinels.
 #
 # Atomicity: tmp-write + `mv -f` so an interrupted writer can't leave a
@@ -17,13 +17,42 @@
 # reconcile sweep only the strays it owns and leave a coexisting
 # aggregate's entries alone.
 
-lock_path() { printf '%s/.agent-skill-flake-lock.json' "$target_root"; }
+# LOCK_FILE and LEGACY_LOCK_FILE come from constants.bash (via scope-prelude.bash).
+
+lock_path() { printf '%s/%s' "$target_root" "$LOCK_FILE"; }
+legacy_lock_path() { printf '%s/%s' "$target_root" "$LEGACY_LOCK_FILE"; }
+
+# lock_read_path — the lock file to read: the new file if present, else
+# the legacy file if present, else the new path (absent).
+lock_read_path() {
+  local lock legacy
+  lock=$(lock_path)
+  legacy=$(legacy_lock_path)
+  if [ -f "$lock" ]; then
+    printf '%s' "$lock"
+  elif [ -f "$legacy" ]; then
+    printf '%s' "$legacy"
+  else
+    printf '%s' "$lock"
+  fi
+}
+
+# lock_commit <tmp-file> <lock-path> — atomically move <tmp-file> into
+# <lock-path>, and remove the legacy lock file once the new one is written.
+lock_commit() {
+  local tmp=$1 lock=$2 legacy
+  mv -f "$tmp" "$lock"
+  legacy=$(legacy_lock_path)
+  if [ -f "$legacy" ]; then
+    rm -f "$legacy"
+  fi
+}
 
 lock_init_if_absent() {
   local lock
   lock=$(lock_path)
   mkdir -p "$(dirname "$lock")"
-  if [ ! -f "$lock" ]; then
+  if [ ! -f "$lock" ] && [ ! -f "$(legacy_lock_path)" ]; then
     printf '%s\n' '{"schemaVersion":1,"skills":{}}' >"$lock"
   fi
 }
@@ -32,9 +61,8 @@ lock_init_if_absent() {
 # `{}` if the sentinel is missing (e.g. skill built by an older
 # agent-skills-nix rev) so callers don't need to special-case it.
 lock_read_sentinel() {
-  local store_path="$1" skill_name="$2"
-  local sentinel="${store_path}/${SKILLS_SHARE_SUBDIR}/${skill_name}/${SENTINEL_FILE}"
-  if [ -f "$sentinel" ]; then
+  local store_path="$1" skill_name="$2" sentinel
+  if sentinel=$(find_sentinel_file "${store_path}/${SKILLS_SHARE_SUBDIR}/${skill_name}"); then
     cat "$sentinel"
   else
     printf '%s' '{}'
@@ -44,13 +72,14 @@ lock_read_sentinel() {
 # lock_upsert  $skill_name  $store_path
 lock_upsert() {
   local skill_name="$1" store_path="$2"
-  local lock tmp now sentinel owner
+  local lock src tmp now sentinel owner
   lock=$(lock_path)
   tmp="$lock.tmp.$$"
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   owner="${owner_app:-}"
   sentinel=$(lock_read_sentinel "$store_path" "$skill_name")
   lock_init_if_absent
+  src=$(lock_read_path)
   jq \
     --arg name "$skill_name" \
     --argjson s "$sentinel" \
@@ -59,8 +88,8 @@ lock_upsert() {
     --arg owner "$owner" \
     '.skills[$name] = ($s + {storePath: $sp, installedAt: $t}
       + (if $owner == "" then {} else {installedBy: $owner} end))' \
-    "$lock" >"$tmp"
-  mv -f "$tmp" "$lock"
+    "$src" >"$tmp"
+  lock_commit "$tmp" "$lock"
 }
 
 # lock_installed_by  $skill_name  -> prints the entry's installedBy
@@ -69,7 +98,7 @@ lock_upsert() {
 # undeclared entry is.
 lock_installed_by() {
   local skill_name="$1" lock
-  lock=$(lock_path)
+  lock=$(lock_read_path)
   [ -f "$lock" ] || return 0
   jq -r --arg n "$skill_name" '(.skills[$n] // .preferences[$n] // {}).installedBy // empty' "$lock" 2>/dev/null || true
 }
@@ -78,19 +107,20 @@ lock_installed_by() {
 # $name (a skill or a preferences file), or empty if absent.
 lock_store_path() {
   local lock
-  lock=$(lock_path)
+  lock=$(lock_read_path)
   [ -f "$lock" ] || return 0
   jq -r --arg n "$1" '(.skills[$n] // .preferences[$n] // {}).storePath // empty' "$lock" 2>/dev/null || true
 }
 
 # lock_remove  $skill_name
 lock_remove() {
-  local skill_name="$1" lock tmp
+  local skill_name="$1" src lock tmp
+  src=$(lock_read_path)
+  [ -f "$src" ] || return 0
   lock=$(lock_path)
-  [ -f "$lock" ] || return 0
   tmp="$lock.tmp.$$"
-  jq --arg name "$skill_name" 'del(.skills[$name]) | del(.preferences[$name]?)' "$lock" >"$tmp"
-  mv -f "$tmp" "$lock"
+  jq --arg name "$skill_name" 'del(.skills[$name]) | del(.preferences[$name]?)' "$src" >"$tmp"
+  lock_commit "$tmp" "$lock"
 }
 
 # remove_skill_links  $skill_name
@@ -127,17 +157,18 @@ cleanup_skill_entry() {
 # rewrites only its own slice and never drops a coexisting aggregate's
 # entries. Entries with no recorded owner are dropped.
 lock_replace_all() {
-  local lock tmp now new_skills sentinel skill_name store_path entry owner
+  local lock src tmp now new_skills sentinel skill_name store_path entry owner
   lock=$(lock_path)
   tmp="$lock.tmp.$$"
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   owner="${owner_app:-}"
   lock_init_if_absent
+  src=$(lock_read_path)
   if [ -n "$owner" ]; then
     new_skills=$(jq --arg owner "$owner" \
       '.skills | with_entries(select((.value.installedBy // "") != ""
         and (.value.installedBy // "") != $owner))' \
-      "$lock")
+      "$src")
   else
     new_skills='{}'
   fi
@@ -155,8 +186,8 @@ lock_replace_all() {
       '$cur + {($name): ($s + {storePath: $sp, installedAt: $t}
         + (if $owner == "" then {} else {installedBy: $owner} end))}')
   done
-  jq --argjson new "$new_skills" '.skills = $new' "$lock" >"$tmp"
-  mv -f "$tmp" "$lock"
+  jq --argjson new "$new_skills" '.skills = $new' "$src" >"$tmp"
+  lock_commit "$tmp" "$lock"
 }
 
 # lock_replace_preferences  "$@"  -- each arg is "file:store_path"
@@ -164,12 +195,13 @@ lock_replace_all() {
 # made, from the args, scoped to `owner_app` as lock_replace_all scopes
 # .skills: another appName's entries are carried over untouched.
 lock_replace_preferences() {
-  local lock tmp now owner entries entry
+  local lock src tmp now owner entries entry
   lock=$(lock_path)
   tmp="$lock.tmp.$$"
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   owner="${owner_app:-}"
   lock_init_if_absent
+  src=$(lock_read_path)
   entries='[]'
   for entry in "$@"; do
     entries=$(jq -n --argjson cur "$entries" --arg f "${entry%%:*}" \
@@ -184,8 +216,8 @@ lock_replace_preferences() {
       | from_entries) as $ours
     | ($others + $ours) as $all
     | if $all == {} then del(.preferences) else .preferences = $all end' \
-    "$lock" >"$tmp"
-  mv -f "$tmp" "$lock"
+    "$src" >"$tmp"
+  lock_commit "$tmp" "$lock"
 }
 
 # lock_replace_personal_scope  [name copy hash]...
@@ -196,16 +228,18 @@ lock_replace_preferences() {
 # lock_replace_all scopes .skills. With no args and no such table, the lock
 # is left as it is.
 lock_replace_personal_scope() {
-  local lock tmp now owner entries
+  local lock src tmp now owner entries
   lock=$(lock_path)
-  if [ $# -eq 0 ] && { [ ! -f "$lock" ] ||
-    ! jq -e 'has("satisfiedByPersonalScope")' "$lock" >/dev/null 2>&1; }; then
+  src=$(lock_read_path)
+  if [ $# -eq 0 ] && { [ ! -f "$src" ] ||
+    ! jq -e 'has("satisfiedByPersonalScope")' "$src" >/dev/null 2>&1; }; then
     return 0
   fi
   tmp="$lock.tmp.$$"
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   owner="${owner_app:-}"
   lock_init_if_absent
+  src=$(lock_read_path)
   entries='[]'
   while [ $# -ge 3 ]; do
     entries=$(jq -n --argjson cur "$entries" --arg n "$1" --arg p "$2" --arg h "$3" \
@@ -222,27 +256,28 @@ lock_replace_personal_scope() {
     | ($others + $ours) as $all
     | if $all == {} then del(.satisfiedByPersonalScope)
       else .satisfiedByPersonalScope = $all end' \
-    "$lock" >"$tmp"
-  mv -f "$tmp" "$lock"
+    "$src" >"$tmp"
+  lock_commit "$tmp" "$lock"
 }
 
 # lock_clear_personal_scope — drop .satisfiedByPersonalScope, every
 # appName's, as purge does when it clears the target.
 lock_clear_personal_scope() {
-  local lock tmp
+  local src lock tmp
+  src=$(lock_read_path)
+  [ -f "$src" ] || return 0
+  jq -e 'has("satisfiedByPersonalScope")' "$src" >/dev/null 2>&1 || return 0
   lock=$(lock_path)
-  [ -f "$lock" ] || return 0
-  jq -e 'has("satisfiedByPersonalScope")' "$lock" >/dev/null 2>&1 || return 0
   tmp="$lock.tmp.$$"
-  jq 'del(.satisfiedByPersonalScope)' "$lock" >"$tmp"
-  mv -f "$tmp" "$lock"
+  jq 'del(.satisfiedByPersonalScope)' "$src" >"$tmp"
+  lock_commit "$tmp" "$lock"
 }
 
 # lock_has_preferences  $file  -> 0 if the lock records $file as a
 # preferences link reconcile made, of any appName.
 lock_has_preferences() {
   local lock
-  lock=$(lock_path)
+  lock=$(lock_read_path)
   [ -f "$lock" ] || return 1
   jq -e --arg n "$1" '.preferences // {} | has($n)' "$lock" >/dev/null 2>&1
 }

@@ -1,4 +1,4 @@
-# apply.bash — the writers behind `agent-skill-flake apply`.
+# apply.bash — the writers behind `agent-skills-nix apply`.
 #
 # `apply` reads the user-global config merged over the shipped defaults
 # (config.bash) and brings user-level files in line with it: each agent's settings, through the writer for that
@@ -14,9 +14,8 @@
 # taking the agent's config table as JSON, and add its `[agents.<agent>]`
 # table, with every setting at its default, to lib/config/defaults.toml.
 
-GIT_HOOK_NAME="agent-skill-flake-sync"
+# GIT_HOOK_NAME, LEGACY_GIT_HOOK_NAME and GIT_HOOK_COMMAND come from constants.bash.
 GIT_HOOK_EVENT="post-checkout"
-GIT_HOOK_COMMAND="agent-skill-flake sync-project --from-hook"
 
 # write_refusal <file> — print why <file> must not be written (it resolves
 # into /nix/store, or it or the directory it would be created in isn't
@@ -136,16 +135,19 @@ print_git_hook_config() {
   printf '      command = %s\n' "$GIT_HOOK_COMMAND"
 }
 
-# register_git_hook — set hook.agent-skill-flake-sync.{event,command} in the
+# register_git_hook — set hook.agent-skills-nix-sync.{event,command} in the
 # user's global git config, so `sync-project --from-hook` runs after every
 # checkout, clone and `git worktree add`. A config hook runs before the
 # repo's own hook and doesn't replace it.
 register_git_hook() {
-  local file events cmd reason
+  local file events cmd legacy_present=0 reason
   file=$(git_global_config_file)
   events=$(git config --global --get-all "hook.$GIT_HOOK_NAME.event" 2>/dev/null || true)
   cmd=$(git config --global --get "hook.$GIT_HOOK_NAME.command" 2>/dev/null || true)
-  if [ "$events" = "$GIT_HOOK_EVENT" ] && [ "$cmd" = "$GIT_HOOK_COMMAND" ]; then
+  if git config --global --get-regexp "^hook\.$LEGACY_GIT_HOOK_NAME\." >/dev/null 2>&1; then
+    legacy_present=1
+  fi
+  if [ "$events" = "$GIT_HOOK_EVENT" ] && [ "$cmd" = "$GIT_HOOK_COMMAND" ] && [ "$legacy_present" = 0 ]; then
     printf 'git: the %s hook is already registered in %s\n' "$GIT_HOOK_NAME" "$file"
     return 0
   fi
@@ -154,6 +156,9 @@ register_git_hook() {
   if [ -z "$reason" ] &&
     git config --global --replace-all "hook.$GIT_HOOK_NAME.event" "$GIT_HOOK_EVENT" &&
     git config --global --replace-all "hook.$GIT_HOOK_NAME.command" "$GIT_HOOK_COMMAND"; then
+    if [ "$legacy_present" = 1 ]; then
+      git config --global --remove-section "hook.$LEGACY_GIT_HOOK_NAME" 2>/dev/null || true
+    fi
     printf 'git: registered the %s hook (%s) in %s\n' "$GIT_HOOK_NAME" "$GIT_HOOK_EVENT" "$file"
     return 0
   fi

@@ -3,6 +3,9 @@
 # consumer-side `with-name-prefix.nix` (which only has `pkgs.lib`) can
 # import it — keeping the name rules defined in exactly one place.
 { lib }:
+let
+  constants = import ./constants.nix;
+in
 {
   # Claude Code's hard constraint on a skill's effective name (the `name:`
   # frontmatter / install directory): lowercase letters, digits, hyphens,
@@ -16,7 +19,7 @@
   assertValidSkillName =
     name: what:
     lib.assertMsg (builtins.match "[a-z0-9-]{1,64}" name != null) (
-      "agent-skill-flake: ${what} ${builtins.toJSON name} is invalid. "
+      "${constants.name}: ${what} ${builtins.toJSON name} is invalid. "
       + "Claude Code skill names must match ^[a-z0-9-]{1,64}$ "
       + "(lowercase letters, digits, hyphens; ≤64 chars)."
     );
@@ -31,7 +34,7 @@
       namePrefix
     else
       throw (
-        "agent-skill-flake.lib.withNamePrefix: namePrefix "
+        "${constants.name}.lib.withNamePrefix: namePrefix "
         + builtins.toJSON namePrefix
         + " is invalid. Must be a non-empty string matching "
         + "^[a-z0-9][a-z0-9-]*$ (start with a lowercase letter or "
@@ -48,7 +51,7 @@
       segment
     else
       throw (
-        "agent-skill-flake: namespace segment "
+        "${constants.name}: namespace segment "
         + builtins.toJSON segment
         + " is invalid. Must be \"\" (no namespace) or match "
         + "^[a-z0-9][a-z0-9-]*$ (start with a lowercase letter or "
@@ -72,7 +75,7 @@
       skills
     else
       throw ''
-        agent-skill-flake: ${label} bundles multiple distinct skills that install under the same name:
+        ${constants.name}: ${label} bundles multiple distinct skills that install under the same name:
           ${lib.concatStringsSep "\n  " names}
         Claude installs every skill at ~/.claude/skills/<name>, so these would clobber each other.
         Give the colliding skills distinct install names — e.g. prefix one by its owner via a

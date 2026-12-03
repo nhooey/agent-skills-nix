@@ -1,6 +1,7 @@
 { nixpkgs }:
 let
   inherit (nixpkgs) lib;
+  constants = import ./constants.nix;
 
   # Single source of truth for the `systems` fan-out every builder needs
   # (packages/apps/devShells). `forAllSystems systems (system: …)` →
@@ -21,7 +22,7 @@ let
       agentProfiles.${agent}
     else
       throw (
-        "agent-skill-flake: unknown agent profile ${builtins.toJSON agent}. "
+        "${constants.name}: unknown agent profile ${builtins.toJSON agent}. "
         + "Known agents: "
         + lib.concatStringsSep ", " (builtins.attrNames agentProfiles)
         + ". Add a new profile to lib/agent-profiles.nix to extend this set."
@@ -46,7 +47,7 @@ let
   defaultPackagePrefix = "agent-skill-";
 
   # ── Sentinel ─────────────────────────────────────────────────────────
-  # The `.agent-skill-flake-managed.json` record written into every installed
+  # The `.agent-skills-nix-managed.json` record written into every installed
   # skill. Single source of truth for the schema/field set; `mkSkill`
   # builds it at eval and adds `contentHash` (see ./bash/content-hash.bash)
   # when it builds the skill, and `withNamePrefix` rewrites only
@@ -276,7 +277,7 @@ let
     in
     if segment == null then
       throw ''
-        agent-skill-flake: could not resolve a package-key namespace for skill ${builtins.toJSON ctx.name}.
+        ${constants.name}: could not resolve a package-key namespace for skill ${builtins.toJSON ctx.name}.
         The namespace defaults to the source owner (`ctx.source.owner`), which is null here — the
         source is unset, local (file:/path:), or otherwise ownerless. Choose one:
           • pass `source` with a derivable owner, e.g. { url = "github:owner/repo"; } or { owner = "owner"; };
@@ -359,7 +360,7 @@ let
       # Provenance from lib/default.nix: which agent-skills-nix lineage built
       # this, what rev / dirty state, and the source narHash for
       # differentiation across dirty builds. Written verbatim into the
-      # `.agent-skill-flake-managed.json` sentinel so reconcile/reap can decide
+      # `.agent-skills-nix-managed.json` sentinel so reconcile/reap can decide
       # what's "ours" without needing flake metadata at runtime.
       provenance,
     }:
@@ -391,6 +392,8 @@ let
         scriptInputsPath = lib.escapeShellArg (lib.makeBinPath scriptInputs);
         scriptInputsNames = lib.escapeShellArg (lib.concatMapStringsSep " " lib.getName scriptInputs);
         contentHashBash = lib.escapeShellArg "${./bash/content-hash.bash}";
+        sentinelFile = lib.escapeShellArg constants.sentinelFile;
+        legacySentinelFile = lib.escapeShellArg constants.legacySentinelFile;
       };
     in
     assert assertValidSkillName name "skill name";
@@ -471,10 +474,14 @@ let
   scopePrelude =
     pkgs:
     { appName, profile }:
+    let
+      constantsBash = pkgs.writeText "constants.bash" constants.shellVars;
+    in
     "source ${
       pkgs.replaceVars ./bash/scope-prelude.bash {
         inherit appName;
         inherit (profile) personalSuffix projectSuffix;
+        constantsBash = "${constantsBash}";
         scopeBash = "${./bash/scope.bash}";
       }
     }\n";
@@ -696,7 +703,7 @@ let
       # The command a project reconcile names for updating the project's
       # skills when one differs from the personal scope's copy; null names
       # `nix flake update --flake <project-root>`. The
-      # AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND variable overrides it.
+      # AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND variable overrides it.
       projectUpdateCommand ? null,
     }:
     let
@@ -817,7 +824,7 @@ let
       pkgs = nixpkgs.legacyPackages.${system};
     in
     pkgs.writeShellApplication {
-      name = "init-agent-skill-flake";
+      name = constants.initAppName;
       runtimeInputs = with pkgs; [
         coreutils
         git
@@ -828,13 +835,14 @@ let
         "SC2154" # upstream_url / template paths assigned in the injected prelude
       ];
       text = ''
+        TOOL_NAME='${constants.name}'
         upstream_url='${provenance.upstreamUrl}'
         devshell_flake_template='${./templates/skills-devshell-flake.nix}'
       ''
       + builtins.readFile ./bash/init.sh;
     };
 
-  # The `agent-skill-flake` command (`apply`, `sync-project`), driven by the
+  # The `agent-skills-nix` command (`apply`, `sync-project`), driven by the
   # TOML config files described in ./bash/config.bash. It carries no skill
   # set: `sync-project` builds the configured installables at run time and
   # hands them to the same reconcile.sh the reconcile apps use, under its
@@ -846,13 +854,13 @@ let
     {
       provenance,
       profile,
-      appName ? "agent-skill-flake-local",
+      appName ? constants.defaultCliOwnerApp,
     }:
     let
       pkgs = nixpkgs.legacyPackages.${system};
     in
     pkgs.writeShellApplication {
-      name = "agent-skill-flake";
+      name = constants.name;
       runtimeInputs = with pkgs; [
         coreutils
         findutils
@@ -869,12 +877,12 @@ let
         "SC2016" # backticks in single-quoted printf text are literal markup
       ];
       meta = {
-        description = "Apply agent-skill-flake's user config and sync a repo's configured project skills.";
-        mainProgram = "agent-skill-flake";
+        description = "Apply ${constants.name}'s user config and sync a repo's configured project skills.";
+        mainProgram = constants.name;
       };
       text =
         scopePrelude pkgs {
-          appName = "agent-skill-flake sync-project";
+          appName = "${constants.name} sync-project";
           inherit profile;
         }
         + ''

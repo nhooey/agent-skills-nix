@@ -36,20 +36,32 @@ chmod 644 "$dstDir/SKILL.md"
 # back to the original lineage. mkSkill guarantees the file
 # exists, but the `-f` guard keeps us robust if the input was
 # hand-built without one.
-if [ -f "$dstDir/.agent-skill-flake-managed.json" ]; then
+sentinel_file=@sentinelFile@
+legacy_sentinel_file=@legacySentinelFile@
+sentinel_in=""
+if [ -f "$dstDir/$sentinel_file" ]; then
+  sentinel_in="$dstDir/$sentinel_file"
+# Legacy sentinel filename read when wrapping a skill built before the rename.
+elif [ -f "$dstDir/$legacy_sentinel_file" ]; then
+  sentinel_in="$dstDir/$legacy_sentinel_file"
+fi
+if [ -n "$sentinel_in" ]; then
   # shellcheck source=/dev/null # a store path
   source @contentHashBash@
-  old_hash=$(jq -r '.contentHash // empty' "$dstDir/.agent-skill-flake-managed.json")
+  old_hash=$(jq -r '.contentHash // empty' "$sentinel_in")
   new_hash=""
   if [ -n "$old_hash" ]; then
     new_hash=$(content_hash_extend "$old_hash" "skillName $new_name")
   fi
   jq --arg n "$new_name" --arg h "$new_hash" \
     '.skillName = $n | if $h == "" then . else .contentHash = $h end' \
-    "$dstDir/.agent-skill-flake-managed.json" \
-    >"$dstDir/.agent-skill-flake-managed.json.tmp"
-  mv "$dstDir/.agent-skill-flake-managed.json.tmp" \
-    "$dstDir/.agent-skill-flake-managed.json"
-  chmod 644 "$dstDir/.agent-skill-flake-managed.json"
+    "$sentinel_in" \
+    >"$dstDir/$sentinel_file.tmp"
+  mv "$dstDir/$sentinel_file.tmp" \
+    "$dstDir/$sentinel_file"
+  chmod u=rw,go=r "$dstDir/$sentinel_file"
+  if [ "$sentinel_in" != "$dstDir/$sentinel_file" ]; then
+    rm -f "$sentinel_in"
+  fi
 fi
 runHook postInstall

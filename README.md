@@ -319,7 +319,7 @@ The `SKILL.md` frontmatter `name:` is **normalized at build time** to the
 effective skill name (post-`renameFn`), so the source value doesn't have to
 match `skillName` / the directory — see the next section.
 
-Beside the content, `.agent-skill-flake-managed.json` (the sentinel)
+Beside the content, `.agent-skills-nix-managed.json` (the sentinel)
 records which agent-skills-nix built the skill, and its `contentHash`:
 a hash of the skill folder's paths, file kinds and bytes, without the
 sentinel, written `v1:sha256:<hex>`, where `v1:sha256` names how it was
@@ -406,7 +406,7 @@ Rules and guarantees:
   `name:` (rewritten in place), the sentinel `skillName`, the GC root,
   the lock entry, and (unless `packageName` is set) the package key.
 - The pre-rename name is preserved in each skill's
-  `.agent-skill-flake-managed.json` sentinel as `originalSkillName`, so a
+  `.agent-skills-nix-managed.json` sentinel as `originalSkillName`, so a
   remapped install is still traceable to what it was called upstream.
 - For `mkSkillFlake`, `ctx.name` is `skillName`; "specifying a new name"
   is just setting `skillName` (or a constant `renameFn`). For
@@ -423,7 +423,7 @@ to rename it without rebuilding the upstream source.
 `lib.withNamePrefix` is the consumer-side escape hatch. It takes a
 pre-built skill (or skills env), copies its contents under a
 `<prefix>-<oldName>` directory, rewrites `SKILL.md` frontmatter `name:`
-and the `.agent-skill-flake-managed.json` sentinel `skillName`, and refreshes
+and the `.agent-skills-nix-managed.json` sentinel `skillName`, and refreshes
 passthru so the wrapped drv behaves like a first-class `mkSkill` output
 everywhere downstream (home-manager activation, installer, reconcile,
 `mkSkillsEnv`). A `-` separator is auto-inserted between prefix and
@@ -797,7 +797,7 @@ or `[ "--ignore-personal-scope" ]`; see
 The `<dir>` sub-flake has its own lock, so it must lock an
 agent-skills-nix whose reconcile has these flags: an older one refuses
 them as unexpected arguments, and every dev-shell entry fails).
-Every reconcile run sets `AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND` to
+Every reconcile run sets `AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND` to
 `update-skills-devshell`, the command a warning about a skill that differs
 from the personal scope's copy names for the project. Pure — no provenance
 threading. Assumes numtide/devshell, which exports `$PRJ_ROOT`. Usage is
@@ -923,7 +923,7 @@ import plus an options block:
 # for the dev shell; NO `devshell` input, NO hand-rolled devshells.default.
 {
   imports = [ inputs.agent-skills-nix.flakeModules.devshellSkills ];
-  agent-skill-flake.devshellSkills.name = "my-repo";
+  agent-skills-nix.devshellSkills.name = "my-repo";
 
   # Repo-specific packages/commands still go on devshells.default directly —
   # devshell list options merge, so these add to (don't replace) the module's
@@ -952,7 +952,7 @@ real consumers diverge on it.
   `packages` and `commands` are list options that merge by concatenation, so
   set them directly — no extra option needed.
 
-Options under `agent-skill-flake.devshellSkills`:
+Options under `agent-skills-nix.devshellSkills` (legacy alias `agent-skill-flake.devshellSkills`):
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -990,7 +990,7 @@ the dependency builds a repository's checks use, such as crane's
   a check that needs an import from derivation not yet in the store fails
   the refresh instead of building it, and the previous root stays.
 - **Where it lives.** One indirect root per repository,
-  `<git-common-dir>/agent-skill-flake/check-dependencies`, inside `.git`,
+  `<git-common-dir>/agent-skills-nix/check-dependencies`, inside `.git`,
   so git never tracks it and every worktree shares it. Each refresh
   replaces the link, so the superseded set is freed by the next
   collection. Beside it are `check-dependencies.stamp` and, for a
@@ -1096,14 +1096,15 @@ on macOS or Linux, fails.
 The `skill-flake` rule reads a skill's `skillName` by calling its flake's
 `outputs` with a stand-in `mkSkillFlake` that returns its arguments, and empty
 sets for every other input, so the flake builds nothing. It reads this form,
-where `outputs` names agent-skills-nix's input `agent-skill-flake` and reads
+where `outputs` names agent-skills-nix's input `agent-skills-nix` (or the
+legacy name `agent-skill-flake`) and reads
 no other input outside the arguments it passes on:
 
 ```nix
 {
   outputs =
-    { nixpkgs, agent-skill-flake, ... }:
-    agent-skill-flake.lib.mkSkillFlake {
+    { nixpkgs, agent-skills-nix, ... }:
+    agent-skills-nix.lib.mkSkillFlake {
       inherit nixpkgs;
       skillName = "my-skill"; # the skill's folder name
       src = ./.;
@@ -1186,8 +1187,8 @@ At project scope, `install` and `reconcile` also keep the repo layout:
 - **Ignored without a commit.** Exactly what the flake manages is listed,
   one line each, in a marked block of
   `$(git rev-parse --git-common-dir)/info/exclude`: `/.claude/skills`, the
-  lock file, the [local config file](#user-config-agent-skill-flake-apply-and-sync-project)
-  `/.config/agent-skill-flake/config.local.toml`, and each skill the lock
+  lock file, the [local config file](#user-config-agent-skills-nix-apply-and-sync-project)
+  `/.config/agent-skills-nix/config.local.toml`, and each skill the lock
   names, such as `/.agents/skills/alpha`. The block is rewritten after every
   `install`, `reconcile`, `uninstall`, `reap` and `purge`, so a removed
   skill's line never hides a folder of your own with that name, and lines
@@ -1208,7 +1209,7 @@ At project scope, `install` and `reconcile` also keep the repo layout:
   foreign entries, and changes nothing.
 - **A `.claude/skills` symlink or file.** A symlink that already resolves
   to `.agents/skills/` is rewritten as the relative link. Any other symlink,
-  or a file, is renamed to `.claude/skills.pre-agent-skill-flake`, its
+  or a file, is renamed to `.claude/skills.pre-agent-skills-nix`, its
   target untouched, and the run goes on; if that name is taken, the run
   exits non-zero and changes nothing.
 
@@ -1288,9 +1289,9 @@ looks at and says:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AGENT_SKILL_FLAKE_PERSONAL_DIR` | `$HOME/<agent.personalSuffix>` | The personal skills directory to compare with. |
-| `AGENT_SKILL_FLAKE_PERSONAL_UPDATE_COMMAND` | (unset) | The command that updates the personal skills, quoted in the warning. Unset, the warning says to update the flake that installs the personal directory and rebuild it. |
-| `AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND` | the builder's `projectUpdateCommand`, else `nix flake update --flake <project-root>` | The command that updates the project's skills. [`mkDevshellSkillsFlake`](#mkdevshellskillsflake) builds in `update-skills-devshell`, and [`devshellSkillsHook`](#devshellskillshook) also sets the variable to it. |
+| `AGENT_SKILLS_NIX_PERSONAL_DIR` | `$HOME/<agent.personalSuffix>` | The personal skills directory to compare with. Falls back to `AGENT_SKILL_FLAKE_PERSONAL_DIR` when unset. |
+| `AGENT_SKILLS_NIX_PERSONAL_UPDATE_COMMAND` | (unset) | The command that updates the personal skills, quoted in the warning. Unset, the warning says to update the flake that installs the personal directory and rebuild it. Falls back to `AGENT_SKILL_FLAKE_PERSONAL_UPDATE_COMMAND` when unset. |
+| `AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND` | the builder's `projectUpdateCommand`, else `nix flake update --flake <project-root>` | The command that updates the project's skills. [`mkDevshellSkillsFlake`](#mkdevshellskillsflake) builds in `update-skills-devshell`, and [`devshellSkillsHook`](#devshellskillshook) also sets the variable to it. Falls back to `AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND` when unset. |
 
 The personal update command belongs to the user's machine, so set it where
 the user's environment is set, such as Home Manager's
@@ -1301,7 +1302,7 @@ the user's environment is set, such as Home Manager's
 the [flake module's](#flakemodulesdevshellskills) `reconcileArgs` option.
 The two flags together are a usage error, and so is either one at
 personal or custom scope, as `--root` is outside custom scope. Personal and
-custom scope reconciles, and `install`, don't compare. `agent-skill-flake
+custom scope reconciles, and `install`, don't compare. `agent-skills-nix
 sync-project` does compare, with the defaults and the variables above, and
 rejects both flags as unexpected arguments.
 
@@ -1368,7 +1369,7 @@ The Nix-native install. Three things happen:
    same path is checking them. `prune-gc-roots --delete` takes the lock
    after its search and reads each entry again under it. A run that
    can't get the lock within 120 seconds
-   (`AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT`) warns once and changes nothing
+   (`AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT`, falling back to `AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT`) warns once and changes nothing
    below `claude-skills/`, which leaves:
 
    - after `install`, the records it would have written missing until
@@ -1459,7 +1460,7 @@ The Nix-native install. Three things happen:
    thousands of roots, where `nix-store --query --roots` per link scans
    every process's open files.
 3. **Aggregate lock entry.**
-   An entry is upserted into `<target>/.agent-skill-flake-lock.json`
+   An entry is upserted into `<target>/.agent-skills-nix-lock.json`
    summarizing what was installed (provenance from the per-skill
    sentinel + the resolved `storePath` + an `installedAt` timestamp).
    See [Lock file](#lock-file) below.
@@ -1487,29 +1488,32 @@ aggregate lock is updated the same way as in symlink mode.
 
 To **upgrade** in this mode: `nix profile upgrade --regex 'claude-skill-<name>'`.
 
-## User config: `agent-skill-flake apply` and `sync-project`
+## User config: `agent-skills-nix apply` and `sync-project`
 
-The `agent-skill-flake` command reads one agent-neutral config file and
+The `agent-skills-nix` command reads one agent-neutral config file and
 does two things with it: `apply` writes user-level settings (each agent's
 trusted folders, and a git hook), and `sync-project` installs the skills
 you configured for a repository into that repository's project scope. It
 needs no Home Manager and no change to the repository.
 
 ```sh
-nix run github:nhooey/agent-skills-nix#agent-skill-flake -- apply
-nix profile install github:nhooey/agent-skills-nix#agent-skill-flake   # puts it on PATH for the hook
+nix run github:nhooey/agent-skills-nix#agent-skills-nix -- apply
+nix profile install github:nhooey/agent-skills-nix#agent-skills-nix   # puts it on PATH for the hook
 ```
+
+`packages.agent-skill-flake` and `apps.agent-skill-flake` are aliases of
+the same derivation.
 
 ### The files
 
 | File | Holds |
 |------|-------|
-| [`lib/config/defaults.toml`](lib/config/defaults.toml), shipped in the package | Every setting with its default and a comment. `agent-skill-flake config show --defaults` prints it. |
-| `${XDG_CONFIG_HOME:-$HOME/.config}/agent-skill-flake/config.toml` | User-global: `[defaults]`, one `[repo."<host>/<owner>/<name>"]` table per repository, and `[agents.<agent>]` tables, naming only what you change. |
-| `<repo-root>/.config/agent-skill-flake/config.local.toml` | An override for one checkout, with the shape of one repo table. Never committed. |
+| [`lib/config/defaults.toml`](lib/config/defaults.toml), shipped in the package | Every setting with its default and a comment. `agent-skills-nix config show --defaults` prints it. |
+| `${XDG_CONFIG_HOME:-$HOME/.config}/agent-skills-nix/config.toml` | User-global: `[defaults]`, one `[repo."<host>/<owner>/<name>"]` table per repository, and `[agents.<agent>]` tables, naming only what you change. Falls back to `agent-skill-flake/config.toml` with a notice when absent. |
+| `<repo-root>/.config/agent-skills-nix/config.local.toml` | An override for one checkout, with the shape of one repo table. Never committed. Falls back to `.config/agent-skill-flake/config.local.toml` with a notice when absent. |
 
 ```toml
-# ~/.config/agent-skill-flake/config.toml
+# ~/.config/agent-skills-nix/config.toml
 
 [agents.claude-code]
 trusted-dirs = ["~/git", "/srv/shared"]       # → permissions.additionalDirectories
@@ -1525,7 +1529,7 @@ skills = [
 ```
 
 ```toml
-# <repo-root>/.config/agent-skill-flake/config.local.toml
+# <repo-root>/.config/agent-skills-nix/config.local.toml
 
 skills = ["path:./my-skills#agent-skills-me-all"]
 merge = { override = ["skills"] }              # optional: see "Merging" below
@@ -1539,7 +1543,7 @@ so a setting you leave out keeps its default, and with no config file at
 all the command runs on the defaults alone. A key the shipped file doesn't
 have, such as a misspelt setting or an agent with no writer, is an error
 naming the file and the key, and nothing is changed.
-`agent-skill-flake config show` prints your user-global file merged over
+`agent-skills-nix config show` prints your user-global file merged over
 the defaults, as JSON.
 
 **Repo keys.** A repo table's key is the normalized `origin` URL:
@@ -1579,7 +1583,7 @@ Highest first: **the local file > the user-global repo entry >
 Arrays are replaced, never concatenated, so `skills` always comes whole
 from one layer, and `sync-project` names that layer for each skill.
 
-### `agent-skill-flake apply`
+### `agent-skills-nix apply`
 
 Reads the user-global file, merged over the shipped defaults, and writes:
 
@@ -1594,9 +1598,9 @@ Reads the user-global file, merged over the shipped defaults, and writes:
 - **The git hook.** In your global git config:
 
   ```ini
-  [hook "agent-skill-flake-sync"]
+  [hook "agent-skills-nix-sync"]
     event = post-checkout
-    command = agent-skill-flake sync-project --from-hook
+    command = agent-skills-nix sync-project --from-hook
   ```
 
   A config hook (it needs a git with config-based hooks, such as 2.55)
@@ -1612,13 +1616,13 @@ Home Manager-managed `settings.json` or git config), `apply` changes
 nothing in it, prints the JSON or the config lines to add where that file
 is managed, and exits non-zero.
 
-### `agent-skill-flake sync-project`
+### `agent-skills-nix sync-project`
 
 Run in a repository, it resolves the repository's effective `skills` by the
 rules above and reconciles `<repo-root>/.agents/skills/` to exactly that
 set, with the same machinery as [`reconcile`](#declarative-convergence-reconcilescript)
 and the same [project-scope layout](#install-scope). Its entries are owned
-by `agent-skill-flake-local`, so skills installed by anything else (a
+by `agent-skills-nix-local`, so skills installed by anything else (a
 dev shell, another installer, your own files) are left alone, and a skill
 removed from the config is swept on the next run. Each skill is printed
 with the installable it came from and the layer, `local` or `user-global`.
@@ -1644,13 +1648,13 @@ when you run `sync-project` yourself.
 ### Ignoring the local file
 
 `install`, `reconcile` and `sync-project` list
-`/.config/agent-skill-flake/config.local.toml` in the repository's
+`/.config/agent-skills-nix/config.local.toml` in the repository's
 `info/exclude` block. To cover repositories where none of them has run
 yet, also add this line to your user-global git ignore file,
 `~/.config/git/ignore`:
 
 ```gitignore
-**/.config/agent-skill-flake/config.local.toml
+**/.config/agent-skills-nix/config.local.toml
 ```
 
 ## Pitfalls — wrong ways to install
@@ -1682,7 +1686,7 @@ exists.
 `ln -s /nix/store/…-skill-foo ~/.claude/skills/foo` (or copying it) skips
 the two things the installer does for you: the **per-user GC root** (so the
 next `nix-store --gc` can delete the store path out from under your symlink)
-and the **`.agent-skill-flake-lock.json` entry** (so `uninstall` / `reap` /
+and the **`.agent-skills-nix-lock.json` entry** (so `uninstall` / `reap` /
 `reconcile` can't see it as managed and refuse to touch it).
 
 **Do instead:** `nix run .#install -- --scope=…` (or the aggregate
@@ -1735,7 +1739,7 @@ hard-errors if no `.git/` or `flake.nix` marker is found walking up from
 **Do instead:** always state the scope explicitly at the call site. See
 [Install scope](#install-scope).
 
-### 7. Don't hand-edit `.agent-skill-flake-lock.json` or delete a GC root manually
+### 7. Don't hand-edit `.agent-skills-nix-lock.json` or delete a GC root manually
 
 `uninstall` identifies managed entries via the sentinel + lock + GC root.
 Hand-editing the lock or `rm`-ing the GC root breaks that detection, leaving
@@ -1800,7 +1804,7 @@ Removes all three install-side artifacts:
   every shared root no other target's record uses (other targets'
   records for the same skill, and any legacy `claude-skill-<name>` root,
   stay),
-- the entry in `<target>/.agent-skill-flake-lock.json`.
+- the entry in `<target>/.agent-skills-nix-lock.json`.
 
 An uninstall that can't get the GC-root layout's lock in time (see
 [Default: symlink + GC root](#default-symlink--gc-root)) still removes
@@ -1851,9 +1855,9 @@ refuses).
 
 ## Lock file
 
-`<target>/.agent-skill-flake-lock.json` is a single-file index of every skill
+`<target>/.agent-skills-nix-lock.json` is a single-file index of every skill
 this agent-skills-nix lineage has installed under that target. Same data as
-the per-skill sentinels (`<target>/<name>/.agent-skill-flake-managed.json`),
+the per-skill sentinels (`<target>/<name>/.agent-skills-nix-managed.json`),
 indexed by name so you can `cat` it for an overview:
 
 ```json

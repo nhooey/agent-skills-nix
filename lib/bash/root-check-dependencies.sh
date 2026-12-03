@@ -16,7 +16,7 @@ refers to every check's derivation. With keep-outputs = true in nix.conf,
 that keeps every input derivation's output already in the store, such as
 crane's cargoArtifacts; without it, only the derivations are kept.
 
-The root is <git-common-dir>/agent-skill-flake/check-dependencies, inside
+The root is <git-common-dir>/$TOOL_NAME/check-dependencies, inside
 the repository's .git directory, so git never tracks it and every worktree
 of the repository shares it. A refresh runs only when a tracked or
 untracked, not ignored, *.nix, *.lock, go.sum, Package.resolved,
@@ -59,7 +59,14 @@ if ! common_dir=$(git -C "$flake" rev-parse --path-format=absolute --git-common-
   printf 'root-check-dependencies: %s is not in a git repository; nothing rooted\n' "$flake"
   exit 0
 fi
-state_dir=$common_dir/agent-skill-flake
+state_dir=$common_dir/$TOOL_NAME
+# Legacy state directory moved on the first run that finds it.
+legacy_state_dir=$common_dir/$LEGACY_TOOL_NAME
+if [ ! -e "$state_dir" ] && [ -d "$legacy_state_dir" ]; then
+  mv "$legacy_state_dir" "$state_dir"
+  # Drop the old stamp so this run re-registers the indirect GC root at the new path.
+  rm -f "$state_dir/check-dependencies.stamp"
+fi
 link=$state_dir/check-dependencies
 stamp_file=$link.stamp
 log_file=$link.log

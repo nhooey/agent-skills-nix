@@ -23,10 +23,10 @@ setup() {
   run "$FORMER_INSTALL_APP" "${scope_args[@]}"
   assert_success
   assert_equal \
-    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/alpha/.agent-skill-flake-managed.json")" \
+    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/alpha/.agent-skills-nix-managed.json")" \
     "github:nhooey/agent-skill-flake"
   assert_equal \
-    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/beta/.agent-skill-flake-managed.json")" \
+    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/beta/.agent-skills-nix-managed.json")" \
     "github:nhooey/agent-skill-flake"
 
   # Stray installed under the former URL (no lock entry) — must be swept.
@@ -45,20 +45,20 @@ setup() {
   refute_output --partial "not managed by"
 
   assert_equal \
-    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/alpha/.agent-skill-flake-managed.json")" \
+    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/alpha/.agent-skills-nix-managed.json")" \
     "github:nhooey/agent-skills-nix"
   assert_equal \
-    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/beta/.agent-skill-flake-managed.json")" \
+    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/beta/.agent-skills-nix-managed.json")" \
     "github:nhooey/agent-skills-nix"
 
-  local lock="$CUSTOM_TARGET/.agent-skill-flake-lock.json"
+  local lock="$CUSTOM_TARGET/.agent-skills-nix-lock.json"
   assert_equal "$(jq --raw-output '.skills.alpha.managedBy' "$lock")" "github:nhooey/agent-skills-nix"
   assert_equal "$(jq --raw-output '.skills.beta.managedBy' "$lock")" "github:nhooey/agent-skills-nix"
 
   refute [ -L "$CUSTOM_TARGET/former-stray" ]
   assert [ -L "$CUSTOM_TARGET/other-skill" ]
   assert_equal \
-    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/other-skill/.agent-skill-flake-managed.json")" \
+    "$(jq --raw-output '.managedBy' "$CUSTOM_TARGET/other-skill/.agent-skills-nix-managed.json")" \
     "github:someone-else/other-flake"
 }
 

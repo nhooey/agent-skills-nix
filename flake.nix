@@ -41,6 +41,7 @@
       # Internal helpers — used here to expose a top-level `reap` app that
       # works without any embedded skill set (pure cleanup tool).
       internal = import ./lib/internal.nix { inherit nixpkgs; };
+      inherit (import ./lib/constants.nix) name legacyName;
 
       # The flake-parts pieces that make up the devshell-skills bundle:
       # agent-skills-nix's OWN devshell flakeModule, the local dev-shell
@@ -77,7 +78,7 @@
       # Dev-shell options consumed by self.flakeModules.devshellSkills above.
       # Defaults already target `skills-devshell/` at project scope with
       # reconcile/purge, so only `name` differs from the stock defaults.
-      agent-skill-flake.devshellSkills.name = "agent-skill-flake";
+      ${name}.devshellSkills.name = name;
 
       # System-independent outputs: the library, the activation modules, and
       # the flake-parts dev-shell module consumers import in place of
@@ -109,7 +110,7 @@
         { pkgs, system, ... }:
         let
           reapApp = internal.mkReap system {
-            appName = "agent-skill-flake";
+            appName = name;
             inherit (flakeLib) provenance;
             profile = internal.resolveAgentProfile "claude-code";
           };
@@ -117,7 +118,7 @@
           # Read-only GC-root audit of any scope, with no embedded skill set:
           #   nix run github:nhooey/agent-skills-nix#check -- --scope=personal
           checkApp = internal.mkCheck system {
-            appName = "agent-skill-flake";
+            appName = name;
             profile = internal.resolveAgentProfile "claude-code";
           };
 
@@ -125,7 +126,7 @@
           # the roots of install targets that are gone:
           #   nix run github:nhooey/agent-skills-nix#prune-gc-roots
           pruneGcRootsApp = internal.mkPruneGcRoots system {
-            appName = "agent-skill-flake";
+            appName = name;
             profile = internal.resolveAgentProfile "claude-code";
           };
 
@@ -135,7 +136,7 @@
           # clears every agent-skills-nix-managed skill from a scope even after
           # the hooks that installed them are gone.
           purgeApp = internal.mkPurge system {
-            appName = "agent-skill-flake";
+            appName = name;
             inherit (flakeLib) provenance;
             profile = internal.resolveAgentProfile "claude-code";
           };
@@ -148,13 +149,19 @@
             inherit (flakeLib) provenance;
           };
 
-          # The `agent-skill-flake` command (apply / sync-project), exposed as
+          # The `agent-skills-nix` command (apply / sync-project), exposed as
           # a package and an app so both of these work:
-          #   nix run github:nhooey/agent-skills-nix#agent-skill-flake -- apply
-          #   nix profile install github:nhooey/agent-skills-nix#agent-skill-flake
+          #   nix run github:nhooey/agent-skills-nix#agent-skills-nix -- apply
+          #   nix profile install github:nhooey/agent-skills-nix#agent-skills-nix
           cli = internal.mkCli system {
             inherit (flakeLib) provenance;
             profile = internal.resolveAgentProfile "claude-code";
+          };
+
+          cliApp = {
+            type = "app";
+            program = "${cli}/bin/${name}";
+            meta.description = cli.meta.description;
           };
 
           # bats + the assertion/file/support helper libraries — the same set
@@ -175,7 +182,7 @@
           # in `nix flake show`.
           apps =
             internal.mkAppSuite {
-              name = "agent-skill-flake";
+              inherit name;
               programs = {
                 reap = reapApp;
                 check = checkApp;
@@ -185,14 +192,14 @@
               };
             }
             // {
-              agent-skill-flake = {
-                type = "app";
-                program = "${cli}/bin/agent-skill-flake";
-                meta.description = cli.meta.description;
-              };
+              ${name} = cliApp;
+              # Legacy alias of the `agent-skills-nix` app.
+              ${legacyName} = cliApp;
             };
 
-          packages.agent-skill-flake = cli;
+          packages.${name} = cli;
+          # Legacy alias of the `agent-skills-nix` package.
+          packages.${legacyName} = cli;
 
           # Temporary: `agy` with the project's Nix-store skills; see
           # scripts/agy.bash.

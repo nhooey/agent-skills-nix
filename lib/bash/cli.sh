@@ -1,4 +1,4 @@
-# cli.sh — the `agent-skill-flake` command: `apply` and `sync-project`.
+# cli.sh — the `agent-skills-nix` command: `apply` and `sync-project`.
 #
 # Injected by the Nix wrapper (lib/internal.nix mkCli), before this file:
 #   scopePrelude       app_name, personal_suffix, project_suffix, scope.bash
@@ -12,7 +12,7 @@
 
 cli_usage() {
   cat <<EOF
-Usage: agent-skill-flake <command> [options]
+Usage: $TOOL_NAME <command> [options]
 
 Commands:
   apply          Apply the user-global config: write each agent's settings
@@ -59,19 +59,19 @@ EOF
 load_global_config() {
   local file shipped global='{}'
   shipped=$(read_shipped_defaults) || {
-    printf 'agent-skill-flake: could not read the shipped defaults %s\n' "$shipped_defaults_file" >&2
+    printf '%s: could not read the shipped defaults %s\n' "$TOOL_NAME" "$shipped_defaults_file" >&2
     return 1
   }
-  file=$(global_config_file)
+  file=$(resolve_global_config_file)
   if [ -f "$file" ]; then
     global=$(read_toml "$file") || {
-      printf 'agent-skill-flake: could not read %s\n' "$file" >&2
+      printf '%s: could not read %s\n' "$TOOL_NAME" "$file" >&2
       return 1
     }
   else
-    printf 'agent-skill-flake: no config at %s; using the shipped defaults\n' "$file" >&2
+    printf '%s: no config at %s; using the shipped defaults\n' "$TOOL_NAME" "$file" >&2
   fi
-  validate_config "$shipped" "$global" null || return 1
+  validate_config "$shipped" "$global" null "$file" || return 1
   merge_over_defaults "$shipped" "$global"
 }
 
@@ -79,7 +79,7 @@ cmd_config() {
   local arg sub=${1:-} defaults=0
   shift || true
   if [ "$sub" != show ]; then
-    printf 'agent-skill-flake config: expected `show`, got: %s\n' "${sub:-nothing}" >&2
+    printf '%s config: expected `show`, got: %s\n' "$TOOL_NAME" "${sub:-nothing}" >&2
     return 2
   fi
   for arg in "$@"; do
@@ -90,7 +90,7 @@ cmd_config() {
       return 0
       ;;
     *)
-      printf 'agent-skill-flake config show: unexpected argument: %s\n' "$arg" >&2
+      printf '%s config show: unexpected argument: %s\n' "$TOOL_NAME" "$arg" >&2
       return 2
       ;;
     esac
@@ -111,7 +111,7 @@ cmd_apply() {
       return 0
       ;;
     *)
-      printf 'agent-skill-flake apply: unexpected argument: %s\n' "$arg" >&2
+      printf '%s apply: unexpected argument: %s\n' "$TOOL_NAME" "$arg" >&2
       return 2
       ;;
     esac
@@ -142,19 +142,19 @@ build_installable() {
   case "$inst" in
   /nix/store/*)
     if [ ! -e "$inst" ]; then
-      printf 'agent-skill-flake: %s does not exist\n' "$inst" >&2
+      printf '%s: %s does not exist\n' "$TOOL_NAME" "$inst" >&2
       return 1
     fi
     printf '%s\n' "$inst"
     ;;
   *)
     if ! command -v nix >/dev/null 2>&1; then
-      printf 'agent-skill-flake: nix is not on PATH; it is needed to build %s\n' "$inst" >&2
+      printf '%s: nix is not on PATH; it is needed to build %s\n' "$TOOL_NAME" "$inst" >&2
       return 1
     fi
     (cd "$root" && nix --extra-experimental-features 'nix-command flakes' \
       build --no-link --print-out-paths "$inst") || {
-      printf 'agent-skill-flake: could not build %s\n' "$inst" >&2
+      printf '%s: could not build %s\n' "$TOOL_NAME" "$inst" >&2
       return 1
     }
     ;;
@@ -164,7 +164,7 @@ build_installable() {
 # sync_project_run [--ignore-local] [--gcroots-dir=<path>] — the work behind
 # sync-project.
 sync_project_run() {
-  local root origin key gfile lfile shipped global local_json resolved origin_kind source_label
+  local root origin key gfile lfile lrel shipped global local_json resolved origin_kind source_label
   local inst out name outs names count ignore_local=0
   if [ "${1:-}" = "--ignore-local" ]; then
     ignore_local=1
@@ -176,42 +176,47 @@ sync_project_run() {
   [ -n "$origin" ] || return 0
   key=$(normalize_origin "$origin")
 
-  gfile=$(global_config_file)
-  lfile=$(local_config_file "$root")
+  gfile=$(resolve_global_config_file)
   # A checkout's local file is the repository's to write: a cloned
   # repository can commit one naming its own flake, and the post-checkout
   # hook would then build that code on `git clone`. Hook mode reads only
   # the user-global config, which the user wrote.
-  [ "$ignore_local" = 0 ] || lfile=""
+  if [ "$ignore_local" = 0 ]; then
+    lfile=$(resolve_local_config_file "$root")
+    lrel=${lfile#"$root"/}
+  else
+    lfile=""
+    lrel=$LOCAL_CONFIG_RELPATH
+  fi
   [ -f "$gfile" ] || [ -f "$lfile" ] || return 0
   shipped=$(read_shipped_defaults) || {
-    printf 'agent-skill-flake: could not read the shipped defaults %s\n' "$shipped_defaults_file" >&2
+    printf '%s: could not read the shipped defaults %s\n' "$TOOL_NAME" "$shipped_defaults_file" >&2
     return 1
   }
   global=$(read_toml_if_present "$gfile") || {
-    printf 'agent-skill-flake: could not read %s\n' "$gfile" >&2
+    printf '%s: could not read %s\n' "$TOOL_NAME" "$gfile" >&2
     return 1
   }
   local_json=$(read_toml_if_present "$lfile") || {
-    printf 'agent-skill-flake: could not read %s\n' "$lfile" >&2
+    printf '%s: could not read %s\n' "$TOOL_NAME" "$lfile" >&2
     return 1
   }
-  validate_config "$shipped" "$global" "$local_json" || return 1
+  validate_config "$shipped" "$global" "$local_json" "$gfile" "$lrel" || return 1
   resolved=$(resolve_repo_config "$global" "$local_json" "$key" "$shipped") || return 1
   [ "$(jq -r .found <<<"$resolved")" = "true" ] || return 0
 
   if [ -d "$root/skills-devshell" ]; then
-    printf 'agent-skill-flake: skipped %s: its skills-devshell/ owns project skills\n' "$root"
+    printf '%s: skipped %s: its skills-devshell/ owns project skills\n' "$TOOL_NAME" "$root"
     return 0
   fi
 
   origin_kind=$(jq -r '.skillsOrigin // empty' <<<"$resolved")
   case "$origin_kind" in
-  local) source_label="local: $LOCAL_CONFIG_RELPATH" ;;
+  local) source_label="local: $lrel" ;;
   user-global) source_label="user-global: $gfile [repo.\"$key\"]" ;;
   "user-global defaults") source_label="user-global: $gfile [defaults]" ;;
   "shipped defaults")
-    printf 'agent-skill-flake: no skills configured for %s; nothing to do\n' "$key"
+    printf '%s: no skills configured for %s; nothing to do\n' "$TOOL_NAME" "$key"
     return 0
     ;;
   esac
@@ -227,8 +232,8 @@ sync_project_run() {
       while IFS= read -r name; do
         [ -n "$name" ] || continue
         if [ -n "${provider[$name]+x}" ]; then
-          printf 'agent-skill-flake: skill %s is provided by both %s and %s\n' \
-            "$name" "${provider[$name]}" "$inst" >&2
+          printf '%s: skill %s is provided by both %s and %s\n' \
+            "$TOOL_NAME" "$name" "${provider[$name]}" "$inst" >&2
           return 1
         fi
         provider[$name]=$inst
@@ -238,7 +243,7 @@ sync_project_run() {
       done <<<"$names"
     done <<<"$outs"
     if [ "$count" = 0 ]; then
-      printf 'agent-skill-flake: %s provides no skills (no share/claude-skills/<name>/SKILL.md)\n' "$inst" >&2
+      printf '%s: %s provides no skills (no share/claude-skills/<name>/SKILL.md)\n' "$TOOL_NAME" "$inst" >&2
       return 1
     fi
   done < <(jq -r '.effective.skills[]' <<<"$resolved")
@@ -248,8 +253,8 @@ sync_project_run() {
   source "$reconcile_script" --scope=project "$@"
   # linked_skills is set by reconcile.sh: the declared skills it linked,
   # leaving out any whose path holds the project's own file.
-  printf 'agent-skill-flake: %d project skill(s) in sync in %s/%s (%s)\n' \
-    "${#linked_skills[@]}" "$root" "$project_suffix" "$source_label"
+  printf '%s: %d project skill(s) in sync in %s/%s (%s)\n' \
+    "$TOOL_NAME" "${#linked_skills[@]}" "$root" "$project_suffix" "$source_label"
 }
 
 cmd_sync_project() {
@@ -270,7 +275,7 @@ cmd_sync_project() {
 
   if [ "$from_hook" = 0 ]; then
     if [ ${#positional[@]} -gt 0 ]; then
-      printf 'agent-skill-flake sync-project: unexpected argument: %s\n' "${positional[0]}" >&2
+      printf '%s sync-project: unexpected argument: %s\n' "$TOOL_NAME" "${positional[0]}" >&2
       return 2
     fi
     sync_project_run "${local_flag[@]}" "${pass[@]}"
@@ -288,8 +293,8 @@ cmd_sync_project() {
   else
     rc=$?
     last=$(grep -v '^[[:space:]]*$' <<<"$out" | tail -n 1 || true)
-    printf 'agent-skill-flake: sync-project failed (exit %d): %s\n' "$rc" "${last:-no output}"
-    printf '  Run `agent-skill-flake sync-project` in %s for details.\n' "$PWD"
+    printf '%s: sync-project failed (exit %d): %s\n' "$TOOL_NAME" "$rc" "${last:-no output}"
+    printf '  Run `%s sync-project` in %s for details.\n' "$TOOL_NAME" "$PWD"
   fi
   return 0
 }
@@ -319,8 +324,8 @@ help | -h | --help)
   exit 2
   ;;
 *)
-  printf 'agent-skill-flake: unknown command: %s\n' "$1" >&2
-  printf '  See `agent-skill-flake --help` for usage.\n' >&2
+  printf '%s: unknown command: %s\n' "$TOOL_NAME" "$1" >&2
+  printf '  See `%s --help` for usage.\n' "$TOOL_NAME" >&2
   exit 2
   ;;
 esac

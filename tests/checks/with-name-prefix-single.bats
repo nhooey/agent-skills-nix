@@ -16,7 +16,7 @@ setup() { source "$BATS_HELPERS"; }
 }
 
 @test "sentinel skillName matches; originalSkillName + managedBy preserved" {
-  local s="$WRAPPED_SKILL_ROOT/.agent-skill-flake-managed.json"
+  local s="$WRAPPED_SKILL_ROOT/.agent-skills-nix-managed.json"
   assert [ -f "$s" ]
   assert_equal "$(jq -r '.skillName' "$s")" "gstack-example-skill"
   # originalSkillName is the *upstream* name (pre-prefix, pre-rename).

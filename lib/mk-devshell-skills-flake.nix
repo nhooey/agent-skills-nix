@@ -40,7 +40,7 @@
   # differs from the personal scope's copy: the `update-skills-devshell`
   # command devshellSkillsHook adds. Built in here, so the reconcile names
   # it even when the root flake locks an agent-skills-nix whose hook
-  # doesn't pass it; the AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND variable
+  # doesn't pass it; the AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND variable
   # overrides it.
   projectUpdateCommand ? "update-skills-devshell",
   systems ? defaultSystems,

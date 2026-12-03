@@ -8,7 +8,7 @@ setup() {
   setup_isolated_env
   mkdir -p "$CUSTOM_TARGET"
   link="$CUSTOM_TARGET/alpha.preferences.md"
-  lock="$CUSTOM_TARGET/.agent-skill-flake-lock.json"
+  lock="$CUSTOM_TARGET/.agent-skills-nix-lock.json"
 }
 
 @test "declared preferences are linked from the store, GC-rooted and locked" {

@@ -11,8 +11,8 @@ setup() {
   # Rooted by a legacy shared `claude-skill-<name>` root (no target tag),
   # which ownership still recognizes.
   printf '%s' \
-    '{"schemaVersion":1,"skills":{"foo":{"managedBy":"github:nhooey/agent-skill-flake","skillName":"foo"}}}' \
-    > "$CUSTOM_TARGET/.agent-skill-flake-lock.json"
+    '{"schemaVersion":1,"skills":{"foo":{"managedBy":"github:nhooey/agent-skills-nix","skillName":"foo"}}}' \
+    > "$CUSTOM_TARGET/.agent-skills-nix-lock.json"
 
   local bogus=/nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-bogus
   ln -sfn "$bogus/share/claude-skills/foo" "$CUSTOM_TARGET/foo"
@@ -24,6 +24,6 @@ setup() {
   refute [ -L "$CUSTOM_TARGET/foo" ]
   refute [ -e "$GCROOTS_DIR/claude-skill-foo" ]
   assert_equal \
-    "$(jq '.skills | has("foo")' "$CUSTOM_TARGET/.agent-skill-flake-lock.json")" \
+    "$(jq '.skills | has("foo")' "$CUSTOM_TARGET/.agent-skills-nix-lock.json")" \
     "false"
 }

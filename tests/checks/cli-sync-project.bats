@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# Inputs: CLI — the agent-skill-flake binary; ALL_SKILLS — the fixture
+# Inputs: CLI — the agent-skills-nix binary; ALL_SKILLS — the fixture
 #         flake's aggregate (alpha + beta) store path; ALPHA_PKG — alpha's
 #         store path; INSTALL_APP — the single-skill fixture's installer
 #         (example-skill, a different reconcile owner).
 #
-# `agent-skill-flake sync-project`: the repo's effective skill set (local
+# `agent-skills-nix sync-project`: the repo's effective skill set (local
 # file > user-global repo entry > [defaults]) reconciled into
 # <root>/.agents/skills under its own owner, other owners' entries left
 # alone; the quiet skips; the skills-devshell/ skip; and `--from-hook`,
@@ -17,7 +17,7 @@ setup() {
   setup_isolated_env
   export XDG_CONFIG_HOME="$HOME/.config"
   export GIT_CONFIG_GLOBAL="$HOME/gitconfig"
-  GLOBAL_CONFIG="$XDG_CONFIG_HOME/agent-skill-flake/config.toml"
+  GLOBAL_CONFIG="$XDG_CONFIG_HOME/agent-skills-nix/config.toml"
   mkdir -p "$(dirname "$GLOBAL_CONFIG")"
 
   mkdir -p "$BATS_TEST_TMPDIR/stub-bin"
@@ -51,8 +51,8 @@ sync() {
 }
 
 write_local() {
-  mkdir -p "$PROJ/.config/agent-skill-flake"
-  printf '%s\n' "$1" >"$PROJ/.config/agent-skill-flake/config.local.toml"
+  mkdir -p "$PROJ/.config/agent-skills-nix"
+  printf '%s\n' "$1" >"$PROJ/.config/agent-skills-nix/config.local.toml"
 }
 
 @test "the user-global repo entry's skills are installed, with their source" {
@@ -64,13 +64,13 @@ EOF
   assert_success
   assert_output --partial "skill alpha <- path:./skill-flake#agent-skills-all (user-global: $GLOBAL_CONFIG [repo.\"github.com/acme/widget\"])"
   assert_output --partial "skill beta <- path:./skill-flake#agent-skills-all (user-global:"
-  assert_output --partial "agent-skill-flake: 2 project skill(s) in sync"
+  assert_output --partial "agent-skills-nix: 2 project skill(s) in sync"
 
   assert_store_symlink "$PROJ/.agents/skills/alpha"
   assert_store_symlink "$PROJ/.agents/skills/beta"
   assert_equal "$(readlink "$PROJ/.claude/skills")" "../.agents/skills"
-  assert_equal "$(jq -r .skills.alpha.installedBy "$PROJ/.agents/skills/.agent-skill-flake-lock.json")" \
-    "agent-skill-flake-local"
+  assert_equal "$(jq -r .skills.alpha.installedBy "$PROJ/.agents/skills/.agent-skills-nix-lock.json")" \
+    "agent-skills-nix-local"
   # nix build ran from the repo root, so relative refs resolve against it.
   assert grep -q "^$PROJ .*build --no-link --print-out-paths path:./skill-flake#agent-skills-all" "$BATS_TEST_TMPDIR/nix-calls"
 }
@@ -89,7 +89,7 @@ EOF
   write_local "skills = [\"$ALPHA_PKG\"]"
   sync
   assert_success
-  assert grep -qxF '/.config/agent-skill-flake/config.local.toml' "$PROJ/.git/info/exclude"
+  assert grep -qxF '/.config/agent-skills-nix/config.local.toml' "$PROJ/.git/info/exclude"
   run git -C "$PROJ" status --porcelain --untracked-files=all
   assert_success
   assert_output ""
@@ -103,7 +103,7 @@ EOF
   write_local "skills = [\"$ALPHA_PKG\"]"
   sync
   assert_success
-  assert_output --partial "skill alpha <- $ALPHA_PKG (local: .config/agent-skill-flake/config.local.toml)"
+  assert_output --partial "skill alpha <- $ALPHA_PKG (local: .config/agent-skills-nix/config.local.toml)"
   assert_store_symlink "$PROJ/.agents/skills/alpha"
   refute [ -e "$PROJ/.agents/skills/beta" ]
   refute [ -e "$BATS_TEST_TMPDIR/nix-calls" ]
@@ -148,7 +148,7 @@ EOF
   sync
   assert_success
   assert_output --partial "$PROJ/.agents/skills/beta is the project's own file"
-  assert_output --partial "agent-skill-flake: 1 project skill(s) in sync"
+  assert_output --partial "agent-skills-nix: 1 project skill(s) in sync"
   assert_store_symlink "$PROJ/.agents/skills/alpha"
   assert_equal "$(cat "$PROJ/.agents/skills/beta/SKILL.md")" "mine"
 }
@@ -210,7 +210,7 @@ EOF
   mkdir -p "$PROJ/skills-devshell"
   sync
   assert_success
-  assert_output "agent-skill-flake: skipped $PROJ: its skills-devshell/ owns project skills"
+  assert_output "agent-skills-nix: skipped $PROJ: its skills-devshell/ owns project skills"
   refute [ -e "$PROJ/.agents" ]
 }
 
@@ -226,7 +226,7 @@ EOF
   sync --from-hook 0000000 1111111 1
   assert_success
   assert_equal "${#lines[@]}" "1"
-  assert_output --partial "agent-skill-flake: 1 project skill(s) in sync"
+  assert_output --partial "agent-skills-nix: 1 project skill(s) in sync"
   assert_store_symlink "$PROJ/.agents/skills/alpha"
 }
 
@@ -243,7 +243,7 @@ EOF
   sync --from-hook 0000000 1111111 1
   assert_success
   assert_equal "${#lines[@]}" "2"
-  assert_output --partial "agent-skill-flake: sync-project failed (exit 1)"
+  assert_output --partial "agent-skills-nix: sync-project failed (exit 1)"
 
   printf 'skills = [\n' >"$GLOBAL_CONFIG"
   sync --from-hook 0000000 1111111 1
@@ -273,7 +273,7 @@ EOF
   write_local 'skills = ["path:./skill-flake#agent-skills-all"]'
   sync --from-hook 0000000 1111111 1
   assert_success
-  assert_output --partial "agent-skill-flake: 1 project skill(s) in sync"
+  assert_output --partial "agent-skills-nix: 1 project skill(s) in sync"
   assert_output --partial "(user-global:"
   assert_store_symlink "$PROJ/.agents/skills/alpha"
   refute [ -e "$PROJ/.agents/skills/beta" ]
@@ -287,18 +287,18 @@ skills = ["$ALPHA_PKG"]
 EOF
   run "$CLI" apply
   assert_success
-  if ! git -C "$PROJ" hook list post-checkout 2>/dev/null | grep -q agent-skill-flake-sync; then
+  if ! git -C "$PROJ" hook list post-checkout 2>/dev/null | grep -q agent-skills-nix-sync; then
     skip "this git ($(git --version)) has no config-based hooks"
   fi
 
-  # The hook command finds agent-skill-flake on PATH, as after
+  # The hook command finds agent-skills-nix on PATH, as after
   # `nix profile install`. It uses the default GC-roots dir, which names
   # $USER (unset in the build sandbox) and may not be writable there.
   export USER="${USER:-tester}"
   mkdir -p "$BATS_TEST_TMPDIR/cli-bin"
-  ln -s "$CLI" "$BATS_TEST_TMPDIR/cli-bin/agent-skill-flake"
+  ln -s "$CLI" "$BATS_TEST_TMPDIR/cli-bin/agent-skills-nix"
   PATH="$BATS_TEST_TMPDIR/cli-bin:$PATH" run git -C "$PROJ" worktree add -q -b side "$BATS_TEST_TMPDIR/widget-wt"
   assert_success
-  assert_output --partial "agent-skill-flake: 1 project skill(s) in sync"
+  assert_output --partial "agent-skills-nix: 1 project skill(s) in sync"
   assert_store_symlink "$BATS_TEST_TMPDIR/widget-wt/.agents/skills/alpha"
 }

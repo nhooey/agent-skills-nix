@@ -28,12 +28,12 @@
 # Settings:
 #   --ignore-personal-scope    turn the check off
 #   --strict                   fail on a different version
-#   AGENT_SKILL_FLAKE_PERSONAL_DIR
+#   AGENT_SKILLS_NIX_PERSONAL_DIR
 #                              the personal directory; default
 #                              $HOME/<personal_suffix>, the one the agent reads
-#   AGENT_SKILL_FLAKE_PERSONAL_UPDATE_COMMAND
+#   AGENT_SKILLS_NIX_PERSONAL_UPDATE_COMMAND
 #                              the command that updates the personal skills
-#   AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND
+#   AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND
 #                              the command that updates the project's skills;
 #                              default $default_project_update_command, set by
 #                              the builder, else
@@ -49,7 +49,7 @@ print_personal_scope_usage() {
   cat <<EOF
 Personal scope (--scope=project only):
   A declared skill whose copy in the personal directory
-  (\$AGENT_SKILL_FLAKE_PERSONAL_DIR, default \$HOME/$personal_suffix) is the
+  (\$${ENV_PREFIX}_PERSONAL_DIR, default \$HOME/$personal_suffix) is the
   same version is left to that copy and recorded in the lock as
   satisfiedByPersonalScope; one that is a different version is installed
   too, with a warning naming both versions.
@@ -115,7 +115,8 @@ personal_scope_init() {
   personal_mismatches=0
   [ "$install_scope" = project ] || return 0
   [ "$personal_check" != off ] || return 0
-  local dir=${AGENT_SKILL_FLAKE_PERSONAL_DIR:-}
+  local dir
+  dir=$(resolve_tool_env PERSONAL_DIR)
   if [ -z "$dir" ]; then
     [ -n "${HOME:-}" ] || return 0
     dir="$HOME/$personal_suffix"
@@ -149,14 +150,14 @@ links_through_target() {
 # when <dir> lies in the Nix store, where nothing can have changed it since
 # it was built; else nothing.
 recorded_content_hash() {
-  local resolved
+  local resolved sentinel
   resolved=$(realpath -- "$1" 2>/dev/null) || return 0
   case "$resolved" in
   "${NIX_STORE_DIR:-/nix/store}"/*) ;;
   *) return 0 ;;
   esac
-  [ -f "$resolved/$SENTINEL_FILE" ] || return 0
-  jq -r '.contentHash // empty' "$resolved/$SENTINEL_FILE" 2>/dev/null || true
+  sentinel=$(find_sentinel_file "$resolved") || return 0
+  jq -r '.contentHash // empty' "$sentinel" 2>/dev/null || true
 }
 
 # personal_scope_compare <name> <project-copy> — compare a declared skill
@@ -216,19 +217,20 @@ short_version() {
 # personal_scope_report_difference <name> — the one stderr line for a
 # declared skill whose personal copy is a different version.
 personal_scope_report_difference() {
-  local name=$1 level=WARNING uses personal_update project_update
+  local name=$1 level=WARNING uses personal_update_cmd personal_update project_update
   [ "$personal_check" != strict ] || level=ERROR
   if [ -n "${personal_takes_precedence:-}" ]; then
     uses="$agent_display_name uses the personal copy."
   else
     uses="$agent_display_name may load either copy."
   fi
-  if [ -n "${AGENT_SKILL_FLAKE_PERSONAL_UPDATE_COMMAND:-}" ]; then
-    personal_update="run \`$AGENT_SKILL_FLAKE_PERSONAL_UPDATE_COMMAND\`"
+  personal_update_cmd=$(resolve_tool_env PERSONAL_UPDATE_COMMAND)
+  if [ -n "$personal_update_cmd" ]; then
+    personal_update="run \`$personal_update_cmd\`"
   else
-    personal_update="update the flake that installs $personal_dir and rebuild it (set AGENT_SKILL_FLAKE_PERSONAL_UPDATE_COMMAND to name that command)"
+    personal_update="update the flake that installs $personal_dir and rebuild it (set ${ENV_PREFIX}_PERSONAL_UPDATE_COMMAND to name that command)"
   fi
-  project_update=${AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND:-${default_project_update_command:-nix flake update --flake $(printf '%q' "$project_root")}}
+  project_update=$(resolve_tool_env PROJECT_UPDATE_COMMAND "${default_project_update_command:-nix flake update --flake $(printf '%q' "$project_root")}")
   printf '%s: %s is %s in the personal scope (%s) and %s in this project; both are installed. %s To update both to the latest: for the personal copy, %s; for the project'"'"'s, run `%s`.\n' \
     "$level" "$name" "$(short_version "$personal_version")" "$personal_copy" \
     "$(short_version "$project_version")" "$uses" "$personal_update" "$project_update" >&2

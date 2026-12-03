@@ -3,6 +3,9 @@
 # while the repository still uses them. See ./bash/root-check-dependencies.sh
 # and ./check-dependencies.nix.
 { pkgs, system }:
+let
+  constants = import ./constants.nix;
+in
 pkgs.writeShellApplication {
   name = "root-check-dependencies";
   # `nix` and `nix-store` come from the caller's PATH, so they match the
@@ -12,6 +15,8 @@ pkgs.writeShellApplication {
     pkgs.git
   ];
   text = ''
+    TOOL_NAME='${constants.name}'
+    LEGACY_TOOL_NAME='${constants.legacyName}'
     ROOT_CHECK_DEPENDENCIES_SYSTEM=${system}
     ROOT_CHECK_DEPENDENCIES_EXPR=${./check-dependencies.nix}
   ''

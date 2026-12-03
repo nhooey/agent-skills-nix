@@ -13,7 +13,7 @@ Optional:
                                 (default: /nix/var/nix/gcroots/per-user/\$USER)
   -h, --help                    Show this help and exit.
 
-Checks that every skill and preferences link agent-skill-flake installed
+Checks that every skill and preferences link $TOOL_NAME installed
 in the target (each entry of its lock file) has a GC root of this
 target's own protecting its store path: the target's record,
 $GC_SHARED_SUBDIR/targets/<tag>/<name>, holding the store path's shared
@@ -70,7 +70,7 @@ if [ -d "$gc_store_dir" ]; then
 fi
 
 # The entries agent-skills-nix installed here, from the lock.
-lock=$(lock_path)
+lock=$(lock_read_path)
 installed=()
 if [ -f "$lock" ]; then
   mapfile -t installed < <(jq -r '((.skills // {}) + (.preferences // {})) | keys[]' "$lock")

@@ -126,14 +126,14 @@ cat <<EOF
 ────────────────────────────────────────────────────────────────────────
 Paste this into your ROOT flake.nix (flake-parts):
 
-  inputs.agent-skills-nix.url = "$upstream_url";
+  inputs.$TOOL_NAME.url = "$upstream_url";
 
   # inside outputs / mkFlake:
-  imports = [ inputs.agent-skills-nix.flakeModules.devshellSkills ];
-  agent-skill-flake.devshellSkills = { name = "$repo"; };
+  imports = [ inputs.$TOOL_NAME.flakeModules.devshellSkills ];
+  $TOOL_NAME.devshellSkills = { name = "$repo"; };
 
 Not using flake-parts? Wire the root devShell by hand instead: import
-\`agent-skills-nix.lib.devshellSkillsHook\` and splice its \`startup\`,
+\`$TOOL_NAME.lib.devshellSkillsHook\` and splice its \`startup\`,
 \`standardCommands\`, and \`commands\` into your devshell.
 
 Next: edit skills-devshell/flake.nix to fill in \`sources\`, then run

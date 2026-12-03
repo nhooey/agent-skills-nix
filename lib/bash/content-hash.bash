@@ -22,17 +22,19 @@ CONTENT_HASH_SCHEME="v1:sha256"
 # skill_content_hash <dir> -> `<scheme>:<hex>` of the skill folder <dir>.
 # Returns 1, printing nothing on stdout, when part of <dir> can't be read.
 skill_content_hash() {
-  local hex
+  local hex legacy_sentinel
+  # Legacy sentinel filename excluded alongside SENTINEL_FILE when hashing older builds.
+  legacy_sentinel=${LEGACY_SENTINEL_FILE:?LEGACY_SENTINEL_FILE must be set}
   hex=$(
     set -o pipefail
     cd -P -- "$1" || exit 1
     {
-      find . -mindepth 1 ! -path "./$SENTINEL_FILE" \( \
+      find . -mindepth 1 ! -path "./$SENTINEL_FILE" ! -path "./$legacy_sentinel" \( \
         -type l -printf 'symlink %p -> %l\0' -o \
         -type d -printf 'dir %p\0' -o \
         -type f -perm -u=x -printf 'exec %p\0' -o \
         -type f -printf 'file %p\0' \) | LC_ALL=C sort -z || exit 1
-      find . -mindepth 1 -type f ! -path "./$SENTINEL_FILE" -print0 |
+      find . -mindepth 1 -type f ! -path "./$SENTINEL_FILE" ! -path "./$legacy_sentinel" -print0 |
         LC_ALL=C sort -z | xargs -0 -r sha256sum -- || exit 1
     } | sha256sum | cut -c1-64
   ) || return 1

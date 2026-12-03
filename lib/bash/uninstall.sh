@@ -26,9 +26,9 @@ Removes the install-side artifacts for each named skill:
                                      target's record uses)
   - <gcroots>/claude-skill-<target-hash>-<name> and its .previous
                                      (this target's flat roots)
-  - the entry in <target>/.agent-skill-flake-lock.json
+  - the entry in <target>/$LOCK_FILE
 
-Refuses to touch entries that aren't managed by this agent-skill-flake
+Refuses to touch entries that aren't managed by this $TOOL_NAME
 lineage (managedBy=$upstream_url).
 
 With no positional args: uninstalls "$default_skill" (the default

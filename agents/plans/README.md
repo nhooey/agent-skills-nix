@@ -6,9 +6,9 @@
 
 None.
 
-## Ready (1)
+## Ready (0)
 
-- [Identifiers move to agent-skills-nix, with the old ones still read](agent-skills-nix-layers/open/identifiers-move-to-agent-skills-nix.md) `identifiers-move-to-agent-skills-nix`, part of [agent-skills-nix is a build layer and a harness layer](agent-skills-nix-layers/open/agent-skills-nix-layers.md)
+None.
 
 ## Blocked (0)
 
@@ -34,4 +34,4 @@ None.
 
 ## Closed
 
-10 in [closed/](closed/): 6 implemented, 4 rejected, 0 abandoned, 0 superseded.
+11 in [closed/](closed/): 7 implemented, 4 rejected, 0 abandoned, 0 superseded.

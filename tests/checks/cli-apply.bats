@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# Inputs: CLI — the agent-skill-flake binary; STORE_FILE — a JSON file in
+# Inputs: CLI — the agent-skills-nix binary; STORE_FILE — a JSON file in
 #         /nix/store, standing in for a Home Manager-managed target.
 #
-# `agent-skill-flake apply`: claude-code's trusted-dirs written into
+# `agent-skills-nix apply`: claude-code's trusted-dirs written into
 # permissions.additionalDirectories of settings.json (only that key,
 # idempotently), the post-checkout git config hook registered in the
 # global git config, and both refused, with nothing changed, when the
@@ -14,8 +14,8 @@ setup() {
   export GIT_CONFIG_GLOBAL="$HOME/gitconfig"
   unset CLAUDE_CONFIG_DIR
   SETTINGS="$HOME/.claude/settings.json"
-  mkdir -p "$XDG_CONFIG_HOME/agent-skill-flake" "$HOME/.claude"
-  cat >"$XDG_CONFIG_HOME/agent-skill-flake/config.toml" <<'EOF'
+  mkdir -p "$XDG_CONFIG_HOME/agent-skills-nix" "$HOME/.claude"
+  cat >"$XDG_CONFIG_HOME/agent-skills-nix/config.toml" <<'EOF'
 [agents.claude-code]
 trusted-dirs = ["~/git", "/srv/shared", "/already"]
 EOF
@@ -79,7 +79,7 @@ EOF
   assert_output --partial "$HOME/git"
   assert_equal "$(cat "$SETTINGS")" '{"theme": "dark"}'
   # The other writer still ran.
-  assert_equal "$(git config --global hook.agent-skill-flake-sync.event)" "post-checkout"
+  assert_equal "$(git config --global hook.agent-skills-nix-sync.event)" "post-checkout"
 }
 
 @test "apply refuses a settings.json symlinked into /nix/store" {
@@ -95,10 +95,10 @@ EOF
   git config --global user.name "Kept Name"
   run "$CLI" apply
   assert_success
-  assert_output --partial "git: registered the agent-skill-flake-sync hook"
-  assert_equal "$(git config --global --get-all hook.agent-skill-flake-sync.event)" "post-checkout"
-  assert_equal "$(git config --global hook.agent-skill-flake-sync.command)" \
-    "agent-skill-flake sync-project --from-hook"
+  assert_output --partial "git: registered the agent-skills-nix-sync hook"
+  assert_equal "$(git config --global --get-all hook.agent-skills-nix-sync.event)" "post-checkout"
+  assert_equal "$(git config --global hook.agent-skills-nix-sync.command)" \
+    "agent-skills-nix sync-project --from-hook"
   assert_equal "$(git config --global user.name)" "Kept Name"
   run git config --global core.hooksPath
   assert_failure
@@ -111,14 +111,14 @@ EOF
 }
 
 @test "apply fixes a stale hook registration" {
-  git config --global --add hook.agent-skill-flake-sync.event post-checkout
-  git config --global --add hook.agent-skill-flake-sync.event pre-commit
-  git config --global hook.agent-skill-flake-sync.command "old-command"
+  git config --global --add hook.agent-skills-nix-sync.event post-checkout
+  git config --global --add hook.agent-skills-nix-sync.event pre-commit
+  git config --global hook.agent-skills-nix-sync.command "old-command"
   run "$CLI" apply
   assert_success
-  assert_equal "$(git config --global --get-all hook.agent-skill-flake-sync.event)" "post-checkout"
-  assert_equal "$(git config --global hook.agent-skill-flake-sync.command)" \
-    "agent-skill-flake sync-project --from-hook"
+  assert_equal "$(git config --global --get-all hook.agent-skills-nix-sync.event)" "post-checkout"
+  assert_equal "$(git config --global hook.agent-skills-nix-sync.command)" \
+    "agent-skills-nix sync-project --from-hook"
 }
 
 @test "apply refuses a read-only global git config and prints the lines to add" {
@@ -127,9 +127,9 @@ EOF
   run "$CLI" apply
   assert_failure
   assert_output --partial "git: not writing $GIT_CONFIG_GLOBAL"
-  assert_output --partial '[hook "agent-skill-flake-sync"]'
+  assert_output --partial '[hook "agent-skills-nix-sync"]'
   assert_output --partial "event = post-checkout"
-  assert_output --partial "command = agent-skill-flake sync-project --from-hook"
+  assert_output --partial "command = agent-skills-nix sync-project --from-hook"
   assert_equal "$(cat "$GIT_CONFIG_GLOBAL")" "$(printf '[user]\n\tname = x')"
 }
 
@@ -138,21 +138,21 @@ EOF
   run "$CLI" apply
   assert_failure
   assert_output --partial "resolves into the Nix store"
-  assert_output --partial '[hook "agent-skill-flake-sync"]'
+  assert_output --partial '[hook "agent-skills-nix-sync"]'
   assert_equal "$(readlink "$GIT_CONFIG_GLOBAL")" "$STORE_FILE"
 }
 
 @test "apply with no config file still registers the hook" {
-  rm "$XDG_CONFIG_HOME/agent-skill-flake/config.toml"
+  rm "$XDG_CONFIG_HOME/agent-skills-nix/config.toml"
   run "$CLI" apply
   assert_success
   assert_output --partial "no config at"
-  assert_equal "$(git config --global hook.agent-skill-flake-sync.event)" "post-checkout"
+  assert_equal "$(git config --global hook.agent-skills-nix-sync.event)" "post-checkout"
   refute [ -e "$SETTINGS" ]
 }
 
 @test "apply refuses an unknown key and changes nothing" {
-  cat >>"$XDG_CONFIG_HOME/agent-skill-flake/config.toml" <<'EOF'
+  cat >>"$XDG_CONFIG_HOME/agent-skills-nix/config.toml" <<'EOF'
 [agents.some-other-agent]
 trusted-dirs = ["/x"]
 EOF
@@ -177,7 +177,7 @@ EOF
 }
 
 @test "config show with no config file prints the shipped defaults as JSON" {
-  rm "$XDG_CONFIG_HOME/agent-skill-flake/config.toml"
+  rm "$XDG_CONFIG_HOME/agent-skills-nix/config.toml"
   run bash -c '"$1" config show 2>/dev/null' -- "$CLI"
   assert_success
   assert_equal "$(jq -cS . <<<"$output")" \

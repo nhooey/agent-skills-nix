@@ -59,10 +59,10 @@ let
   # binary `apps.init` exposes; the bats test drives it in a temp dir.
   internal = import ./lib/internal.nix { inherit nixpkgs; };
   initApp =
-    (internal.mkInit system { inherit (self.lib) provenance; }) + "/bin/init-agent-skill-flake";
+    (internal.mkInit system { inherit (self.lib) provenance; }) + "/bin/init-agent-skills-nix";
 
-  # The `agent-skill-flake` command, as `packages.agent-skill-flake` exposes it.
-  cliApp = "${self.packages.${system}.agent-skill-flake}/bin/agent-skill-flake";
+  # The `agent-skills-nix` command, as `packages.agent-skills-nix` exposes it.
+  cliApp = "${self.packages.${system}.agent-skills-nix}/bin/agent-skills-nix";
 
   # Single-skill artifacts.
   skill = fixture.packages.${system}.default;
@@ -555,7 +555,7 @@ in
   };
 
   # ──────────────────────────────────────────────────────────────
-  # The user config and the `agent-skill-flake` command.
+  # The user config and the `agent-skills-nix` command.
   # ──────────────────────────────────────────────────────────────
 
   # The shipped defaults (complete, commented, unknown keys refused), TOML
@@ -569,6 +569,7 @@ in
       pkgs.nix
     ];
     env = {
+      CONSTANTS_BASH = pkgs.writeText "constants.bash" (import ./lib/constants.nix).shellVars;
       CONFIG_BASH = ./lib/bash/config.bash;
       DEFAULTS_TOML = ./lib/config/defaults.toml;
     };
@@ -587,7 +588,7 @@ in
     env = {
       CLI = cliApp;
       # A JSON file in the store: alpha's sentinel.
-      STORE_FILE = "${alphaPkg}/share/claude-skills/alpha/.agent-skill-flake-managed.json";
+      STORE_FILE = "${alphaPkg}/share/claude-skills/alpha/.agent-skills-nix-managed.json";
     };
   };
 
@@ -864,12 +865,14 @@ in
           self.homeManagerModules.default
           {
             _module.args.pkgs = pkgs;
-            programs.agent-skill-flake.enable = true;
-            programs.agent-skill-flake.scope = "personal";
-            programs.agent-skill-flake.skills = [
-              alphaPkg
-              betaPkg
-            ];
+            programs.agent-skills-nix = {
+              enable = true;
+              scope = "personal";
+              skills = [
+                alphaPkg
+                betaPkg
+              ];
+            };
           }
         ];
       };
@@ -907,10 +910,11 @@ in
             self.homeManagerModules.default
             {
               _module.args.pkgs = pkgs;
-              programs.agent-skill-flake.enable = true;
-              programs.agent-skill-flake.scope = "personal";
-              programs.agent-skill-flake.skills = skills;
-              programs.agent-skill-flake.autoDiscover = autoDiscover;
+              programs.agent-skills-nix = {
+                enable = true;
+                scope = "personal";
+                inherit skills autoDiscover;
+              };
               home.packages = homePackages;
             }
           ];
@@ -1003,7 +1007,7 @@ in
         + "each member's drv carrying isFlakeSkill=true.";
     };
 
-  # Passing a skills-env into `programs.agent-skill-flake.skills` must expand
+  # Passing a skills-env into `programs.agent-skills-nix.skills` must expand
   # back into its member skills in the reconcile script — so a single
   # env entry installs N separate `~/.claude/skills/<name>/` trees, not
   # one nested env tree.
@@ -1024,9 +1028,11 @@ in
           self.homeManagerModules.default
           {
             _module.args.pkgs = pkgs;
-            programs.agent-skill-flake.enable = true;
-            programs.agent-skill-flake.scope = "personal";
-            programs.agent-skill-flake.skills = [ env ];
+            programs.agent-skills-nix = {
+              enable = true;
+              scope = "personal";
+              skills = [ env ];
+            };
           }
         ];
       };
@@ -1088,7 +1094,7 @@ in
       + "each drv carrying isFlakeSkill=true.";
   };
 
-  # A wrapped env passed into `programs.agent-skill-flake.skills` must expand
+  # A wrapped env passed into `programs.agent-skills-nix.skills` must expand
   # back into its prefixed members in the reconcile script — so home-manager
   # activation actually installs `superpowers-alpha/` and `superpowers-beta/`,
   # not a nested env tree.
@@ -1101,9 +1107,11 @@ in
           self.homeManagerModules.default
           {
             _module.args.pkgs = pkgs;
-            programs.agent-skill-flake.enable = true;
-            programs.agent-skill-flake.scope = "personal";
-            programs.agent-skill-flake.skills = [ wrappedEnv ];
+            programs.agent-skills-nix = {
+              enable = true;
+              scope = "personal";
+              skills = [ wrappedEnv ];
+            };
           }
         ];
       };
@@ -1607,7 +1615,7 @@ in
       plain = import ./lib/devshell-skills-hook.nix { };
       text = nm: (lib.findFirst (c: c.name == nm) { command = ""; } hook.commands).command;
       strict = "#reconcile\" -- --scope=project '--strict'";
-      updateEnv = "AGENT_SKILL_FLAKE_PROJECT_UPDATE_COMMAND=update-skills-devshell nix run";
+      updateEnv = "AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND=update-skills-devshell nix run";
     in
     mkEvalCheck {
       name = "devshell-hook-reconcile-args";
@@ -1734,7 +1742,7 @@ in
               self.inputs.devshell.flakeModule
               ./lib/devshell-skills-flake-module.nix
             ];
-            agent-skill-flake.devshellSkills.rootCheckDependencies = enable;
+            agent-skills-nix.devshellSkills.rootCheckDependencies = enable;
           }
         ).devShells.${system}.default.config;
       off = shellWith false;
@@ -1998,8 +2006,8 @@ in
   # darwinModules.default — forwarding shim into home-manager.
   # ──────────────────────────────────────────────────────────────
 
-  # The darwin shim copies `services.agent-skill-flake.*` through to
-  # `home-manager.users.<user>.programs.agent-skill-flake.*`. Asserts on the
+  # The darwin shim copies `services.agent-skills-nix.*` through to
+  # `home-manager.users.<user>.programs.agent-skills-nix.*`. Asserts on the
   # propagated values, not on activation text — the home-manager
   # module's tests already cover that side.
   darwin-shim-forwards =
@@ -2010,7 +2018,7 @@ in
           self.darwinModules.default
           {
             _module.args.pkgs = pkgs;
-            services.agent-skill-flake = {
+            services.agent-skills-nix = {
               enable = true;
               user = "alice";
               skills = [
@@ -2026,7 +2034,7 @@ in
         ];
       };
 
-      forwarded = eval.config.home-manager.users.alice.programs.agent-skill-flake;
+      forwarded = eval.config.home-manager.users.alice.programs.agent-skills-nix;
       importsList = eval.config.home-manager.users.alice.imports;
     in
     mkEvalCheck {
@@ -2054,7 +2062,7 @@ in
         };
     };
 
-  # `services.agent-skill-flake.user` defaults to `system.primaryUser` so
+  # `services.agent-skills-nix.user` defaults to `system.primaryUser` so
   # darwin consumers with that option set don't have to name the user
   # twice. Explicit overrides still win (covered by
   # darwin-shim-forwards).
@@ -2066,23 +2074,230 @@ in
           self.darwinModules.default
           {
             _module.args.pkgs = pkgs;
-            # No explicit `services.agent-skill-flake.user` — it must pick up
+            # No explicit `services.agent-skills-nix.user` — it must pick up
             # "bob" from system.primaryUser below.
-            services.agent-skill-flake.enable = true;
-            services.agent-skill-flake.scope = "personal";
-            services.agent-skill-flake.skills = [ alphaPkg ];
+            services.agent-skills-nix = {
+              enable = true;
+              scope = "personal";
+              skills = [ alphaPkg ];
+            };
             system.primaryUser = "bob";
           }
         ];
       };
 
-      forwarded = eval.config.home-manager.users.bob.programs.agent-skill-flake;
+      forwarded = eval.config.home-manager.users.bob.programs.agent-skills-nix;
     in
     mkEvalCheck {
       name = "darwin-shim-defaults-user";
       cond = forwarded.enable == true && builtins.length forwarded.skills == 1;
       msg = "darwin-shim-defaults-user: shim did not forward under " + "system.primaryUser 'bob'";
     };
+
+  # ──────────────────────────────────────────────────────────────
+  # Identifier migration: aliases, renamed options, and runtime fallbacks.
+  # ──────────────────────────────────────────────────────────────
+
+  # `packages.agent-skill-flake` and `apps.agent-skill-flake` alias the same
+  # derivation and binary as `packages.agent-skills-nix` and `apps.agent-skills-nix`.
+  cli-package-and-app-aliases = mkEvalCheck {
+    name = "cli-package-and-app-aliases";
+    cond =
+      self.packages.${system}.agent-skill-flake == self.packages.${system}.agent-skills-nix
+      && self.apps.${system}.agent-skill-flake.program == self.apps.${system}.agent-skills-nix.program
+      && lib.hasSuffix "/bin/agent-skills-nix" self.apps.${system}.agent-skills-nix.program;
+    msg =
+      "cli-package-and-app-aliases: legacy package/app must alias agent-skills-nix. "
+      + "Got package match: ${
+        builtins.toJSON (
+          self.packages.${system}.agent-skill-flake == self.packages.${system}.agent-skills-nix
+        )
+      }, "
+      + "app program: ${self.apps.${system}.agent-skill-flake.program}";
+  };
+
+  # Setting only `programs.agent-skill-flake.*` evaluates to the exact same
+  # activation script as setting only `programs.agent-skills-nix.*`.
+  home-manager-module-renamed-options =
+    let
+      evalWith =
+        cfg:
+        nixpkgs.lib.evalModules {
+          specialArgs.lib = mockHomeManagerLib;
+          modules = [
+            mockHomeManager
+            self.homeManagerModules.default
+            (
+              {
+                _module.args.pkgs = pkgs;
+              }
+              // cfg
+            )
+          ];
+        };
+      oldEval = evalWith {
+        programs.agent-skill-flake = {
+          enable = true;
+          scope = "custom";
+          root = "/tmp/skills";
+          agent = "codex";
+          autoDiscover = true;
+          skills = [
+            alphaPkg
+            betaPkg
+          ];
+        };
+      };
+      newEval = evalWith {
+        programs.agent-skills-nix = {
+          enable = true;
+          scope = "custom";
+          root = "/tmp/skills";
+          agent = "codex";
+          autoDiscover = true;
+          skills = [
+            alphaPkg
+            betaPkg
+          ];
+        };
+      };
+      oldData = oldEval.config.home.activation.flakeSkillsReconcile.data;
+      newData = newEval.config.home.activation.flakeSkillsReconcile.data;
+    in
+    mkEvalCheck {
+      name = "home-manager-module-renamed-options";
+      cond = oldData == newData && oldData != "" && oldEval.config.warnings != [ ];
+      msg =
+        "home-manager-module-renamed-options: old and new option paths must produce "
+        + "the same activation script.\nOld:\n${oldData}\nNew:\n${newData}";
+    };
+
+  # Setting only `services.agent-skill-flake.*` forwards identically to
+  # `services.agent-skills-nix.*`.
+  darwin-shim-renamed-options =
+    let
+      evalWith =
+        cfg:
+        nixpkgs.lib.evalModules {
+          modules = [
+            mockDarwinHM
+            self.darwinModules.default
+            (
+              {
+                _module.args.pkgs = pkgs;
+              }
+              // cfg
+            )
+          ];
+        };
+      oldEval = evalWith {
+        services.agent-skill-flake = {
+          enable = true;
+          user = "alice";
+          scope = "personal";
+          agent = "cursor";
+          autoDiscover = true;
+          skills = [ alphaPkg ];
+        };
+      };
+      newEval = evalWith {
+        services.agent-skills-nix = {
+          enable = true;
+          user = "alice";
+          scope = "personal";
+          agent = "cursor";
+          autoDiscover = true;
+          skills = [ alphaPkg ];
+        };
+      };
+      oldFwd = oldEval.config.home-manager.users.alice.programs.agent-skills-nix;
+      newFwd = newEval.config.home-manager.users.alice.programs.agent-skills-nix;
+    in
+    mkEvalCheck {
+      name = "darwin-shim-renamed-options";
+      cond =
+        oldFwd.enable == newFwd.enable
+        && oldFwd.scope == newFwd.scope
+        && oldFwd.agent == newFwd.agent
+        && oldFwd.autoDiscover == newFwd.autoDiscover
+        && oldFwd.skills == newFwd.skills
+        && oldEval.config.warnings != [ ];
+      msg = "darwin-shim-renamed-options: old and new darwin options must forward identically";
+    };
+
+  # Setting only `agent-skill-flake.devshellSkills.*` evaluates to the same
+  # devShell name, motd, and install-skills startup as `agent-skills-nix.devshellSkills.*`.
+  devshell-skills-flake-module-renamed-options =
+    let
+      shellWith =
+        cfg:
+        (self.inputs.flake-parts.lib.mkFlake
+          {
+            inputs = self.inputs // {
+              self = {
+                outPath = ./tests/fixtures;
+                inputs = self.inputs;
+              };
+            };
+          }
+          (
+            {
+              systems = [ system ];
+              imports = [
+                self.inputs.devshell.flakeModule
+                ./lib/devshell-skills-flake-module.nix
+              ];
+            }
+            // cfg
+          )
+        ).devShells.${system}.default.config;
+      oldShell = shellWith {
+        agent-skill-flake.devshellSkills = {
+          name = "demo";
+          reconcileArgs = [ "--strict" ];
+          rootCheckDependencies = false;
+        };
+      };
+      newShell = shellWith {
+        agent-skills-nix.devshellSkills = {
+          name = "demo";
+          reconcileArgs = [ "--strict" ];
+          rootCheckDependencies = false;
+        };
+      };
+    in
+    mkEvalCheck {
+      name = "devshell-skills-flake-module-renamed-options";
+      cond =
+        oldShell.name == newShell.name
+        && oldShell.motd == newShell.motd
+        && oldShell.devshell.startup.install-skills.text == newShell.devshell.startup.install-skills.text
+        && !(oldShell.devshell.startup ? root-check-dependencies);
+      msg = "devshell-skills-flake-module-renamed-options: old and new flake-parts options must match";
+    };
+
+  # End-to-end runtime migration suite: legacy lock, legacy sentinel, legacy
+  # config dirs, legacy env vars, legacy git common dir state, legacy git hook,
+  # and backup suffix.
+  identifier-migration = mkBatsCheck {
+    name = "identifier-migration";
+    extraInputs = [
+      pkgs.git
+      pkgs.jq
+      pkgs.nix
+    ];
+    env = {
+      CLI = cliApp;
+      RECONCILE_ALL_APP = reconcileAllApp;
+      INSTALL_ALL_APP = installAllApp;
+      ROOT_CHECK_DEPENDENCIES = "${
+        import ./lib/root-check-dependencies.nix { inherit pkgs system; }
+      }/bin/root-check-dependencies";
+      ALPHA_PKG = alphaPkg;
+      BETA_PKG = betaPkg;
+      ALL_SKILLS = allSkills;
+    };
+  };
 
   # ──────────────────────────────────────────────────────────────
   # The shared skill checks every skill repository gets

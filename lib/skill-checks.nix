@@ -6,6 +6,7 @@
 { pkgs }:
 let
   inherit (pkgs) lib;
+  constants = import ./constants.nix;
 
   defaults = builtins.fromTOML (builtins.readFile ./config/skill-checks.toml);
 
@@ -54,10 +55,13 @@ let
     file:
     let
       outputs = (import file).outputs or null;
+      mkSkillFlakeStub.lib.mkSkillFlake = args: args;
       stubs = {
         self = { };
         nixpkgs = { };
-        agent-skill-flake.lib.mkSkillFlake = args: args;
+        ${constants.name} = mkSkillFlakeStub;
+        # Legacy flake input name read for skill flakes that still name the input agent-skill-flake.
+        ${constants.legacyName} = mkSkillFlakeStub;
       };
       wanted = builtins.functionArgs outputs;
       inputs = if wanted == { } then stubs else lib.mapAttrs (name: _: stubs.${name} or { }) wanted;
@@ -88,6 +92,7 @@ let
       runtimeEnv = {
         SKILL_CHECKS_PYLINTRC = "${./config/skill-checks-pylintrc}";
         SKILL_CHECKS_RUFF = "${./config/skill-checks-ruff.toml}";
+        TOOL_NAME = constants.name;
       };
       text = builtins.readFile ./bash/skill-layout-check.sh;
     };

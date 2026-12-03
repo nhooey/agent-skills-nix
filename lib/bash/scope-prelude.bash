@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # read by scope.bash and the app's own script
 #
-# The prelude every app built by mkShellApp, and the agent-skill-flake
+# The prelude every app built by mkShellApp, and the agent-skills-nix
 # command, sources first (lib/internal.nix `scopePrelude`), after
 # `pkgs.replaceVars` fills each placeholder below. It sets `app_name`,
 # `personal_suffix` and `project_suffix` and sources scope.bash, so
@@ -9,6 +9,9 @@
 app_name="@appName@"
 personal_suffix='@personalSuffix@'
 project_suffix='@projectSuffix@'
+
+# shellcheck source=/dev/null # a store path
+source @constantsBash@
 
 # shellcheck source=/dev/null # a store path
 source @scopeBash@

@@ -2,7 +2,7 @@
 
 A Nix flake library that builds installable flakes from agent-skill
 directories (`lib.mkSkillFlake`, `lib.mkAllSkillsFlake`, the aggregate and
-dev-shell builders), plus the `agent-skill-flake` command and the
+dev-shell builders), plus the `agent-skills-nix` command and the
 `reap`, `check`, `purge` and `init` apps. The builders live in `lib/`, the
 shell they run in `lib/bash/`, and the Home Manager and nix-darwin modules
 at the root. The root flake has no skill inputs; the skills an agent uses

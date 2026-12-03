@@ -9,7 +9,7 @@
 # Usage in standalone home-manager:
 #
 #     imports = [ inputs.agent-skills-nix.homeManagerModules.default ];
-#     programs.agent-skill-flake = {
+#     programs.agent-skills-nix = {
 #       enable = true;
 #       scope  = "personal";
 #       skills = [ inputs.my-skills.packages.${pkgs.system}.skill-foo ];
@@ -17,7 +17,7 @@
 #
 # nix-darwin / NixOS consumers should import the system-level shim
 # (`darwinModules.default` / `nixosModules.default`) instead — it forwards
-# `services.agent-skill-flake.*` to this module under `home-manager.users.<user>`.
+# `services.agent-skills-nix.*` to this module under `home-manager.users.<user>`.
 {
   self,
   nixpkgs,
@@ -29,10 +29,16 @@
   ...
 }:
 let
+  constants = import ./lib/constants.nix;
   internal = import ./lib/internal.nix { inherit nixpkgs; };
   flakeLib = import ./lib { inherit self; };
 
-  cfg = config.programs.agent-skill-flake;
+  optionDecls = {
+    enable = lib.mkEnableOption "${constants.name} home-manager activation hook";
+  }
+  // import ./lib/options-agent-skills-nix.nix { inherit lib; };
+
+  cfg = config.programs.${constants.name};
   system = pkgs.stdenv.hostPlatform.system;
 
   profile = internal.resolveAgentProfile cfg.agent;
@@ -92,20 +98,31 @@ let
   scopeArgs =
     if cfg.scope == "custom" then
       (lib.throwIf (cfg.root == null || cfg.root == "") ''
-        programs.agent-skill-flake.scope = "custom" requires
-        programs.agent-skill-flake.root = "<path>".
+        programs.${constants.name}.scope = "custom" requires
+        programs.${constants.name}.root = "<path>".
       '' "--scope=custom --root=${lib.escapeShellArg (cfg.root or "")}")
     else
       (lib.throwIf (cfg.root != null) ''
-        programs.agent-skill-flake.root is only valid when scope = "custom"
+        programs.${constants.name}.root is only valid when scope = "custom"
         (got scope = ${builtins.toJSON cfg.scope}).
       '' "--scope=${cfg.scope}");
 in
 {
-  options.programs.agent-skill-flake = {
-    enable = lib.mkEnableOption "agent-skill-flake home-manager activation hook";
-  }
-  // import ./lib/options-agent-skill-flake.nix { inherit lib; };
+  # Legacy option paths; forward to programs.agent-skills-nix.<opt>.
+  imports = constants.mkRenamedOptionModules {
+    inherit lib;
+    fromPrefix = [
+      "programs"
+      constants.legacyName
+    ];
+    toPrefix = [
+      "programs"
+      constants.name
+    ];
+    optionNames = builtins.attrNames optionDecls;
+  };
+
+  options.programs.${constants.name} = optionDecls;
 
   config = lib.mkIf cfg.enable {
     home.activation.flakeSkillsReconcile = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
