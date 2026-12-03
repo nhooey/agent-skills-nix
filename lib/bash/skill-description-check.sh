@@ -15,7 +15,8 @@ Checks every skill folder under <skills-dir>, each rule named in brackets:
 - it holds a SKILL.md [skill-md] that opens with a frontmatter block
   between `---` lines, which is a YAML mapping [frontmatter];
 - the frontmatter's `name` is the folder name [name];
-- its `description` is a non-empty string of at most 1,024 characters
+- its `description` is a single-line, non-empty string of at most 1,024
+  characters, with no YAML block scalar (`>`, `|`) or embedded newline
   [description];
 - a skill in the `trigger-first` setting has a description that opens on
   `trigger-first-prefix` and stays within 500 characters, and each name
@@ -80,10 +81,22 @@ add_problems() {
   problems+=("${found[@]}")
 }
 
-# frontmatter_problems <skill>: the problems with the frontmatter JSON on
-# stdin, one line each.
+# read_line <file> <1-based line number>: prints that line without a trailing CR.
+read_line() {
+  local file=$1 target=$2 i=0 line
+  while IFS= read -r line || [ -n "$line" ]; do
+    i=$((i + 1))
+    if [ "$i" -eq "$target" ]; then
+      printf '%s\n' "${line%$'\r'}"
+      return
+    fi
+  done <"$file"
+}
+
+# frontmatter_problems <skill> <desc_style> <desc_single_line>: the problems
+# with the frontmatter JSON on stdin, one line each.
 frontmatter_problems() {
-  jq -r --arg skill "$1" --argjson settings "$description_settings" '
+  jq -r --arg skill "$1" --arg desc_style "$2" --argjson desc_single_line "$3" --argjson settings "$description_settings" '
     def problem($what; $rule): "\($skill): \($what) (\($rule))";
     if type != "object" then
       problem("frontmatter is \({"null": "empty", "array": "a list"}[type] // "a \(type)"), not a mapping"; "frontmatter")
@@ -96,6 +109,13 @@ frontmatter_problems() {
         elif ($d | type) != "string" then problem("description is \($d | tojson), not a string"; "description")
         elif ($d | test("^\\s*$")) then problem("description is empty"; "description")
         else
+          (if $desc_style == "folded" or $desc_style == "literal" then
+            problem("description uses a YAML \($desc_style) block scalar; it must be a single line"; "description")
+          elif ($d | test("[\\r\\n]")) then
+            problem("description contains a newline; it must be a single line"; "description")
+          elif $desc_single_line | not then
+            problem("description spans multiple lines; it must be a single line"; "description")
+          else empty end),
           (if ($d | length) > 1024 then
             problem("description is \($d | length) characters, over 1024"; "description")
           else empty end),
@@ -153,6 +173,7 @@ flake_problems() {
 
 check_skill() {
   local dir=$1 skill=$2 md=$1/SKILL.md frontmatter first out
+  local desc_meta desc_style desc_single_line desc_key_line desc_line_num raw_line single_line_json
   if ! [[ $skill =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || [ ${#skill} -gt 64 ]; then
     problems+=("$skill: the folder name is not lowercase words joined by hyphens, at most 64 characters (folder-name)")
   fi
@@ -168,7 +189,24 @@ check_skill() {
     frontmatter=$(tr -s '\n' ' ' <<<"${frontmatter##*SKILL.md\': }")
     problems+=("$skill: frontmatter is not valid YAML: ${frontmatter% } (frontmatter)")
   else
-    out=$(frontmatter_problems "$skill" <<<"$frontmatter")
+    desc_style=
+    desc_single_line=true
+    if jq -e 'type == "object" and (.description | type) == "string"' <<<"$frontmatter" >/dev/null; then
+      desc_meta=$(yq --front-matter=extract -o=json '{"style": (.description | style), "key_line": (.description | key | line), "line": (.description | line)}' "$md")
+      desc_style=$(jq -r '.style // ""' <<<"$desc_meta")
+      desc_key_line=$(jq -r '.key_line' <<<"$desc_meta")
+      desc_line_num=$(jq -r '.line' <<<"$desc_meta")
+      if [ "$desc_key_line" != "$desc_line_num" ]; then
+        desc_single_line=false
+      else
+        raw_line=$(read_line "$md" "$((desc_key_line + 1))")
+        if ! single_line_json=$(yq -o=json . <<<"$raw_line" 2>/dev/null) ||
+          ! jq -e --argjson full "$frontmatter" 'type == "object" and .description == $full.description' <<<"$single_line_json" >/dev/null; then
+          desc_single_line=false
+        fi
+      fi
+    fi
+    out=$(frontmatter_problems "$skill" "$desc_style" "$desc_single_line" <<<"$frontmatter")
     add_problems "$out"
   fi
   if [ "$skill_flake" = true ]; then

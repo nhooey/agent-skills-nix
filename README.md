@@ -1054,7 +1054,7 @@ that failed, and a `walkable-scripts` line holding find's own words for it.
 | `skill-description` | `skill-md` | A skill folder holds no SKILL.md. |
 | `skill-description` | `frontmatter` | SKILL.md doesn't open with a block between `---` lines, or the block isn't a YAML mapping, read with `yq --front-matter=extract`. Line endings may be LF or CRLF. |
 | `skill-description` | `name` | The frontmatter's `name` isn't the folder name. |
-| `skill-description` | `description` | `description` is missing, not a string, blank, or over 1,024 characters. |
+| `skill-description` | `description` | `description` is missing, not a string, blank, uses a YAML block scalar (`>`, `|`), contains an embedded newline, spans multiple lines, or is over 1,024 characters. |
 | `skill-description` | `trigger-first` | A skill in `trigger-first` has a description that doesn't open on `trigger-first-prefix` or runs over 500 characters, or a name in `trigger-first` is no skill's folder. |
 | `skill-description` | `skill-flake` | With `skill-flake` on, a skill has no `flake.nix`, or its `outputs` doesn't call `mkSkillFlake` with the folder name as `skillName` (see the form below). |
 | `skill-description` | `relative-links` | A relative link in SKILL.md, outside code blocks and code spans, names no file inside the skill's folder. lychee checks it offline, on a copy of the skill alone, so a link out of the skill fails too. |
