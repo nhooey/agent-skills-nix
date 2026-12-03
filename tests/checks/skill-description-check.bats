@@ -65,6 +65,16 @@ check_bad() { run "$SKILL_DESCRIPTION_CHECK" --settings "${1:-$BAD_SETTINGS}" "$
   assert_line --regexp '^long-description: description is 1[0-9]{3} characters, over 1024 \(description\)$'
 }
 
+@test "a YAML block scalar, embedded newline or multiline description fails the check, naming the skill and description" {
+  check_bad
+  assert_failure 1
+  assert_line "folded-description: description uses a YAML folded block scalar; it must be a single line (description)"
+  assert_line "literal-description: description uses a YAML literal block scalar; it must be a single line (description)"
+  assert_line "escaped-newline-description: description contains a newline; it must be a single line (description)"
+  assert_line "multiline-quoted-description: description spans multiple lines; it must be a single line (description)"
+  assert_line "multiline-plain-description: description spans multiple lines; it must be a single line (description)"
+}
+
 @test "a trigger-first skill's description that misses the form fails the check, naming the skill and trigger-first" {
   check_bad
   assert_failure 1
@@ -83,7 +93,81 @@ check_bad() { run "$SKILL_DESCRIPTION_CHECK" --settings "${1:-$BAD_SETTINGS}" "$
 @test "the bad fixture's problems are the ones above and no others" {
   check_bad
   assert_failure 1
-  assert_equal "${#lines[@]}" 18
+  assert_equal "${#lines[@]}" 23
+}
+
+@test "single-line plain and quoted descriptions pass, while other block scalar headers and next-line values fail" {
+  local dir=$BATS_TEST_TMPDIR/skills settings=$BATS_TEST_TMPDIR/settings.json
+  jq '.description += {"trigger-first": [], "skill-flake": false}' "$GOOD_SETTINGS" >"$settings"
+
+  mkdir -p "$dir/plain-one-line" "$dir/double-quoted" "$dir/single-quoted"
+  cat >"$dir/plain-one-line/SKILL.md" <<'EOF'
+---
+name: plain-one-line
+description: A plain single-line description.
+---
+EOF
+  cat >"$dir/double-quoted/SKILL.md" <<'EOF'
+---
+name: double-quoted
+description: "A double-quoted single-line description: with a colon."
+---
+EOF
+  cat >"$dir/single-quoted/SKILL.md" <<'EOF'
+---
+name: single-quoted
+description: 'A single-quoted single-line description with literal \n text.'
+---
+EOF
+
+  run "$SKILL_DESCRIPTION_CHECK" --settings "$settings" "$dir"
+  assert_success
+
+  mkdir -p "$dir/folded-clip" "$dir/folded-keep" "$dir/literal-clip" "$dir/literal-indent" "$dir/next-line-value"
+  cat >"$dir/folded-clip/SKILL.md" <<'EOF'
+---
+name: folded-clip
+description: >
+  Folded block scalar with default clip chomping.
+---
+EOF
+  cat >"$dir/folded-keep/SKILL.md" <<'EOF'
+---
+name: folded-keep
+description: >+
+  Folded block scalar with keep chomping.
+---
+EOF
+  cat >"$dir/literal-clip/SKILL.md" <<'EOF'
+---
+name: literal-clip
+description: |
+  Literal block scalar with default clip chomping.
+---
+EOF
+  cat >"$dir/literal-indent/SKILL.md" <<'EOF'
+---
+name: literal-indent
+description: |-2
+  Literal block scalar with explicit indentation indicator.
+---
+EOF
+  cat >"$dir/next-line-value/SKILL.md" <<'EOF'
+---
+name: next-line-value
+description:
+  A plain description placed on the line after the key.
+---
+EOF
+
+  run "$SKILL_DESCRIPTION_CHECK" --settings "$settings" "$dir"
+  assert_failure 1
+  assert_line "folded-clip: description uses a YAML folded block scalar; it must be a single line (description)"
+  assert_line "folded-keep: description uses a YAML folded block scalar; it must be a single line (description)"
+  assert_line "literal-clip: description uses a YAML literal block scalar; it must be a single line (description)"
+  assert_line "literal-indent: description uses a YAML literal block scalar; it must be a single line (description)"
+  assert_line "next-line-value: description spans multiple lines; it must be a single line (description)"
+  assert_equal "${#lines[@]}" 5
 }
 
 @test "the trigger-first prefix is a setting" {
