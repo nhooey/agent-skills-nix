@@ -164,11 +164,19 @@ EOF
 
   run "$AGY_WRAPPER" --print 'hello world'
   assert_success
-  assert_output "$(printf 'wrapper:%s\n' \
-    --exec -- "$BATS_TEST_TMPDIR/stub/agy" \
-    --add-dir "$STORE/pkg-a/share/agent-skills" \
-    --add-dir "$STORE/pkg-b/share/agent-skills" \
-    --print 'hello world')"
+  if [ "$(uname -s)" = "Darwin" ] && [ -x /bin/zsh ]; then
+    assert_output "$(printf 'wrapper:%s\n' \
+      --exec -- env SHELL=/bin/zsh "$BATS_TEST_TMPDIR/stub/agy" \
+      --add-dir "$STORE/pkg-a/share/agent-skills" \
+      --add-dir "$STORE/pkg-b/share/agent-skills" \
+      --print 'hello world')"
+  else
+    assert_output "$(printf 'wrapper:%s\n' \
+      --exec -- "$BATS_TEST_TMPDIR/stub/agy" \
+      --add-dir "$STORE/pkg-a/share/agent-skills" \
+      --add-dir "$STORE/pkg-b/share/agent-skills" \
+      --print 'hello world')"
+  fi
 }
 
 @test "execs agy directly when nix-devshell-cached-exports lacks --exec" {
@@ -207,8 +215,8 @@ EOF
     "$BATS_TEST_TMPDIR/self-bin/agy" --print 'hello world'
   assert_success
   assert_output "$(printf '%s\n' \
-    --add-dir "$STORE/pkg-a/share/claude-skills" \
-    --add-dir "$STORE/pkg-b/share/claude-skills" \
+    --add-dir "$STORE/pkg-a/share/agent-skills" \
+    --add-dir "$STORE/pkg-b/share/agent-skills" \
     --print 'hello world')"
 }
 
@@ -226,4 +234,23 @@ EOF
     "$BATS_TEST_TMPDIR/self-bin/agy"
   assert_failure
   assert_output --partial "no other agy on PATH"
+}
+
+@test "sets SHELL=/bin/zsh on macOS while preserving PATH" {
+  cat >"$BATS_TEST_TMPDIR/stub/agy" <<'EOF'
+#!/bin/sh
+printf 'SHELL=%s\nPATH=%s\n' "$SHELL" "$PATH"
+EOF
+  chmod u+x "$BATS_TEST_TMPDIR/stub/agy"
+
+  run env SHELL=/etc/profiles/per-user/example/bin/zsh \
+    PATH="$BATS_TEST_TMPDIR/stub:/custom/nix/bin:$PATH" \
+    "$AGY_WRAPPER"
+  assert_success
+  if [ "$(uname -s)" = "Darwin" ] && [ -x /bin/zsh ]; then
+    assert_line "SHELL=/bin/zsh"
+  else
+    assert_line "SHELL=/etc/profiles/per-user/example/bin/zsh"
+  fi
+  assert_output --partial "/custom/nix/bin"
 }

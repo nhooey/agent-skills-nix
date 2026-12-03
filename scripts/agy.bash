@@ -18,10 +18,12 @@
 #      tracks it;
 #   4. lists `/.agents/skills.json` once in the repository's shared
 #      info/exclude, outside any marked block;
-#   5. execs the next `agy` on PATH that isn't this program, with
+#   5. execs the next `agy` on PATH after this program, with
 #      `--add-dir <folder>` for each entry, then the original arguments,
-#      through `nix-devshell-cached-exports --exec --` when that tool is
-#      on PATH and advertises `--exec` in `--help`.
+#      setting `SHELL=/bin/zsh` on macOS (so Antigravity's sandbox-exec
+#      doesn't fail with exit 71 on a Nix-managed login shell), through
+#      `nix-devshell-cached-exports --exec --` when that tool is on PATH
+#      and advertises `--exec` in `--help`.
 # Without `.agents/skills/` it execs the real `agy` unchanged.
 # Wrapped by scripts/default.nix (writeShellApplication).
 
@@ -135,17 +137,23 @@ main() {
     ensure_excluded "$root"
   fi
 
-  local agy help_text flags=() folder
+  local agy help_text flags=() cmd=() folder
   agy=$(real_agy) || die "no other agy on PATH to run"
   for folder in "${folders[@]}"; do
     flags+=(--add-dir "$folder")
   done
+  cmd=("$agy" "${flags[@]}" "$@")
+  # On macOS, Antigravity's sandbox-exec rejects execvp() of a Nix-managed
+  # login shell (exit 71); force the system /bin/zsh while keeping PATH.
+  if [ "$(uname -s)" = "Darwin" ] && [ -x /bin/zsh ]; then
+    cmd=(env SHELL=/bin/zsh "${cmd[@]}")
+  fi
   if command -v nix-devshell-cached-exports >/dev/null 2>&1 &&
     help_text=$(nix-devshell-cached-exports --help 2>/dev/null) &&
     [[ $help_text == *"--exec"* ]]; then
-    exec nix-devshell-cached-exports --exec -- "$agy" "${flags[@]}" "$@"
+    exec nix-devshell-cached-exports --exec -- "${cmd[@]}"
   fi
-  exec "$agy" "${flags[@]}" "$@"
+  exec "${cmd[@]}"
 }
 
 main "$@"
