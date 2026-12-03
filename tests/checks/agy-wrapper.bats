@@ -191,3 +191,39 @@ EOF
     --add-dir "$STORE/pkg-b/share/agent-skills" \
     --print 'hello world')"
 }
+
+@test "skips an earlier agy wrapper on PATH instead of looping back to it" {
+  link_skills
+  mkdir -p "$BATS_TEST_TMPDIR/earlier" "$BATS_TEST_TMPDIR/self-bin"
+  cat >"$BATS_TEST_TMPDIR/earlier/agy" <<'EOF'
+#!/bin/sh
+printf 'unexpected-earlier-wrapper\n' >&2
+exit 99
+EOF
+  chmod u+x "$BATS_TEST_TMPDIR/earlier/agy"
+  ln -s "$AGY_WRAPPER" "$BATS_TEST_TMPDIR/self-bin/agy"
+
+  run env PATH="$BATS_TEST_TMPDIR/earlier:$BATS_TEST_TMPDIR/self-bin:$PATH" \
+    "$BATS_TEST_TMPDIR/self-bin/agy" --print 'hello world'
+  assert_success
+  assert_output "$(printf '%s\n' \
+    --add-dir "$STORE/pkg-a/share/claude-skills" \
+    --add-dir "$STORE/pkg-b/share/claude-skills" \
+    --print 'hello world')"
+}
+
+@test "fails instead of bouncing to an earlier agy wrapper when none follows" {
+  mkdir -p "$BATS_TEST_TMPDIR/earlier" "$BATS_TEST_TMPDIR/self-bin"
+  cat >"$BATS_TEST_TMPDIR/earlier/agy" <<'EOF'
+#!/bin/sh
+printf 'unexpected-earlier-wrapper\n' >&2
+exit 99
+EOF
+  chmod u+x "$BATS_TEST_TMPDIR/earlier/agy"
+  ln -s "$AGY_WRAPPER" "$BATS_TEST_TMPDIR/self-bin/agy"
+
+  run env PATH="$BATS_TEST_TMPDIR/earlier:$BATS_TEST_TMPDIR/self-bin" \
+    "$BATS_TEST_TMPDIR/self-bin/agy"
+  assert_failure
+  assert_output --partial "no other agy on PATH"
+}
