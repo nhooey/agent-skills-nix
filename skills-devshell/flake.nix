@@ -1,5 +1,5 @@
 {
-  description = "agent-skills-nix dev-shell skill set — an isolated sub-flake invoked at RUNTIME by the root devShell, never a root input. The skill source (skillspkgs' skill-packaging combination) lives only in THIS flake's lock, so the root agent-skills-nix stays a leaf with zero skill inputs and transitive consumers never drag the skill mesh in.";
+  description = "agent-skills-nix dev-shell skill set — an isolated sub-flake invoked at RUNTIME by the root devShell, never a root input. The skill source (agent-skills-nixpkgs' skill-packaging combination) lives only in THIS flake's lock, so the root agent-skills-nix stays a leaf with zero skill inputs and transitive consumers never drag the skill mesh in.";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -11,10 +11,10 @@
     # `github:nhooey/agent-skills-nix`.
     agent-skills-nix.url = "path:..";
 
-    # skillspkgs' per-family combinations, surfaced through their own subdir
+    # agent-skills-nixpkgs' per-family combinations, surfaced through their own subdir
     # flake so each stays re-composable as a source.
-    skillspkgs-combinations = {
-      url = "github:nhooey/skillspkgs?dir=sources/combinations";
+    agent-skills-nixpkgs-combinations = {
+      url = "github:nhooey/agent-skills-nixpkgs?dir=sources/combinations";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -27,18 +27,18 @@
     {
       nixpkgs,
       agent-skills-nix,
-      skillspkgs-combinations,
+      agent-skills-nixpkgs-combinations,
       ...
     }@inputs:
     agent-skills-nix.lib.mkDevshellSkillsFlake {
       inherit nixpkgs;
       systems = import inputs.systems;
       # envName is omitted: the default `agent-skills-${name}` already yields
-      # `agent-skills-agent-skill-flake-devshell`, dogfooding the lib default.
-      name = "agent-skill-flake-devshell";
+      # `agent-skills-agent-skills-nix-devshell`, dogfooding the lib default.
+      name = "agent-skills-nix-devshell";
       packagePrefix = "agent-skill-";
       sources = [
-        { source = skillspkgs-combinations.combinations.skill-packaging; }
+        { source = agent-skills-nixpkgs-combinations.combinations.skill-packaging; }
       ];
     };
 }

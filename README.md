@@ -668,7 +668,7 @@ aggregate's skills.
 let
   authoring = agent-skills-nix.lib.mkCombination {
     inherit nixpkgs;
-    name    = "skillspkgs-authoring";   # reconcile ownership appName
+    name    = "agent-skills-nixpkgs-authoring";   # reconcile ownership appName
     envName = "agent-skills-authoring"; # home-manager env package name
     sources = [
       { source = git-skills; }
@@ -708,7 +708,7 @@ outputs = { nixpkgs, agent-skills-nix, ... }@inputs:
     inherit nixpkgs;
     systems = import inputs.systems;
     name    = "myrepo-devshell";     # reconcile-ownership appName (the single owner)
-    sources = [ { source = inputs.skillspkgs-combinations.combinations.authoring-with-git; } ];
+    sources = [ { source = inputs.agent-skills-nixpkgs-combinations.combinations.authoring-with-git; } ];
   };
 ```
 
@@ -905,7 +905,7 @@ this repo's canonical pair:**
 - [`flake.nix`](flake.nix) — the root-side `devshellSkillsHook` wiring shown
   above, in context.
 
-This repo's own `skills-devshell/` is the live example: it sources skillspkgs'
+This repo's own `skills-devshell/` is the live example: it sources agent-skills-nixpkgs'
 `authoring-with-git` combination (the git/GitHub pack plus the authoring
 tooling) as the dev shell's entire skill set.
 
