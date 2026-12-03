@@ -545,6 +545,15 @@ let
   # its exclude block. All five carry the profile's optional `projectLink`
   # and source the layout helper.
   projectLinkEnv = profile: "project_link='${profile.projectLink or ""}'";
+
+  # Bash-array declaration for `former_upstream_urls`, emitted beside
+  # `upstream_url` in every verb that reads `managedBy` via `ownership.bash`.
+  formerUpstreamUrlsEnv =
+    provenance:
+    let
+      urls = if provenance == null then [ ] else (provenance.formerUpstreamUrls or [ ]);
+    in
+    "declare -a former_upstream_urls=(${lib.concatMapStringsSep " " lib.escapeShellArg urls})";
   projectScopeModules = [
     ./bash/ownership.bash
     ./bash/lock.bash
@@ -589,6 +598,7 @@ let
       extraEnv = ''
         owner_app='${appName}'
         upstream_url='${if provenance == null then "" else provenance.upstreamUrl}'
+        ${formerUpstreamUrlsEnv provenance}
         ${projectLinkEnv profile}
       '';
       sourceModules = projectScopeModules;
@@ -623,6 +633,7 @@ let
       ];
       extraEnv = ''
         upstream_url='${provenance.upstreamUrl}'
+        ${formerUpstreamUrlsEnv provenance}
         ${projectLinkEnv profile}
       '';
       sourceModules = projectScopeModules ++ [ ./bash/lineage-sweep.bash ];
@@ -718,6 +729,7 @@ let
       ];
       extraEnv = ''
         upstream_url='${provenance.upstreamUrl}'
+        ${formerUpstreamUrlsEnv provenance}
         owner_app='${appName}'
         ${projectLinkEnv profile}
         default_project_update_command=${
@@ -762,6 +774,7 @@ let
       ];
       extraEnv = ''
         upstream_url='${provenance.upstreamUrl}'
+        ${formerUpstreamUrlsEnv provenance}
         default_skill='${defaultSkillName}'
         ${projectLinkEnv profile}
       '';
@@ -867,6 +880,7 @@ let
         + ''
           owner_app='${appName}'
           upstream_url='${provenance.upstreamUrl}'
+          ${formerUpstreamUrlsEnv provenance}
           ${projectLinkEnv profile}
           reconcile_script='${./bash/reconcile.sh}'
           shipped_defaults_file='${./config/defaults.toml}'
