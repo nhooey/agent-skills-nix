@@ -27,13 +27,18 @@ install_into() {
 # Make every entry older than prune's one-hour grace: the flat links, and
 # each target's records dir, whose time is its records' age.
 age_roots() {
-  touch -h -d '2 hours ago' "$GCROOTS_DIR"/* "$GCROOTS_DIR"/claude-skills/targets/*
+  touch -h -d '2 hours ago' "$GCROOTS_DIR"/* "$GCROOTS_DIR"/agent-skills/targets/*
+  if [ -d "$GCROOTS_DIR/claude-skills/targets" ]; then
+    touch -h -d '2 hours ago' "$GCROOTS_DIR"/claude-skills/targets/*
+  fi
 }
 
 # Drop the records of target dirs installs leave, as for roots written
 # before them.
 drop_records() {
-  rm -f "$GCROOTS_DIR"/claude-skills/targets/*/.target "$GCROOTS_DIR"/claude-skill-*.target
+  rm -f "$GCROOTS_DIR"/agent-skills/targets/*/.target \
+    "$GCROOTS_DIR"/claude-skills/targets/*/.target \
+    "$GCROOTS_DIR"/claude-skill-*.target
 }
 
 prune() {
@@ -118,7 +123,7 @@ prune() {
   assert_success
   refute [ -L "$(gc_shared_root "$beta_sp")" ]
   assert_gc_rooted alpha "$TARGET_KEEP"
-  refute [ -d "${GCROOTS_DIR}/claude-skills/targets/$(gc_root_tag "$TARGET_GONE")" ]
+  refute [ -d "${GCROOTS_DIR}/agent-skills/targets/$(gc_root_tag "$TARGET_GONE")" ]
 }
 
 @test "a previous-build record stays only beside a live target's current record" {
@@ -323,4 +328,21 @@ prune() {
   prune --bogus
   assert_failure 2
   assert_output --partial "unexpected argument: --bogus"
+}
+
+@test "stale legacy claude-skills/ records and shared roots are pruned and empty dir removed" {
+  install_into "$TARGET_KEEP" alpha
+  local alpha_sp
+  alpha_sp=$(gc_record_store_path alpha "$TARGET_KEEP")
+  mkdir -p "$TARGET_GONE"
+  fake_legacy_shared_gc_record alpha "$alpha_sp" "$TARGET_GONE"
+  rm -r "$TARGET_GONE"
+  age_roots
+
+  prune --delete
+  assert_success
+  assert_output --partial "removed (install target not found): $(legacy_gc_record alpha "$TARGET_GONE")"
+  assert_output --partial "removed (no record left): $(legacy_gc_shared_root "$alpha_sp")"
+  refute [ -d "$GCROOTS_DIR/claude-skills" ]
+  assert_gc_rooted alpha "$TARGET_KEEP"
 }

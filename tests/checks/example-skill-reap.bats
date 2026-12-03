@@ -15,7 +15,7 @@ setup() {
   # Managed-but-broken: a link into a store path that doesn't exist, with
   # this target's GC-root record for it.
   local bogus=/nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-bogus
-  ln -sfn "$bogus/share/claude-skills/foo" "$CUSTOM_TARGET/foo"
+  ln -sfn "$bogus/share/agent-skills/foo" "$CUSTOM_TARGET/foo"
   fake_gc_record foo "$bogus"
 
   mkdir -p "$CUSTOM_TARGET/manual-skill"

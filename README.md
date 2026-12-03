@@ -52,7 +52,7 @@ nix run .#uninstall -- --scope=personal              # remove the skill
 nix run .#reap      -- --scope=personal              # remove broken managed entries
 nix run .#check     -- --scope=personal              # report links without this target's GC root
 nix run .#purge     -- --scope=personal              # remove ALL this lineage's skills (teardown)
-nix build .#my-skill                                 # produce $out/share/claude-skills/my-skill/
+nix build .#my-skill                                 # produce $out/share/agent-skills/my-skill/
 ```
 
 `--scope` is **required** on every install/uninstall/reap/purge/reconcile/preview
@@ -275,7 +275,7 @@ Discovery rules:
 The skill derivation produces:
 
 ```
-$out/share/claude-skills/<skillName>/
+$out/share/agent-skills/<skillName>/
 ├── SKILL.md          # required, mode 644
 ├── references/       # copied recursively if present
 ├── scripts/          # copied recursively if present
@@ -1219,7 +1219,7 @@ flags:
 
 | Flag                  | Default                              | Meaning |
 |-----------------------|--------------------------------------|---------|
-| `--gcroots-dir=<path>`| `/nix/var/nix/gcroots/per-user/$USER`| Override the per-user GC-roots dir, where the shared roots and each target's records go, under `claude-skills/` (see [Default: symlink + GC root](#default-symlink--gc-root)). Primarily for the test suite — rarely useful in practice. |
+| `--gcroots-dir=<path>`| `/nix/var/nix/gcroots/per-user/$USER`| Override the per-user GC-roots dir, where the shared roots and each target's records go, under `agent-skills/` (see [Default: symlink + GC root](#default-symlink--gc-root)). Primarily for the test suite — rarely useful in practice. |
 | `--profile`           | (off)                                | `install` only: install via `nix profile install` instead of the default direct-symlink mode. See [`--profile`](#--profile-via-nix-profile-install). |
 | `--strict`            | (off)                                | `reconcile --scope=project` only: exit 1 when a declared skill differs from the personal scope's copy. See [A skill the personal scope already holds](#a-skill-the-personal-scope-already-holds). |
 | `--ignore-personal-scope` | (off)                            | `reconcile --scope=project` only: don't compare the declared skills with the personal scope's copies. |
@@ -1312,12 +1312,12 @@ The Nix-native install. Three things happen:
 
 1. **User-facing symlink.**
    `<target>/<skillName>` is created as a symlink to
-   `<store-path>/share/claude-skills/<skillName>`. Claude Code (or
+   `<store-path>/share/agent-skills/<skillName>`. Claude Code (or
    whichever agent profile you picked) follows it transparently.
 2. **A shared per-user GC root, and a record per target.**
    Identical builds share one GC root, keyed by store path, and each
    target records which builds it uses. Under
-   `/nix/var/nix/gcroots/per-user/$USER/claude-skills/`:
+   `/nix/var/nix/gcroots/per-user/$USER/agent-skills/`:
 
    | Path | What it is |
    |------|------------|
@@ -1326,7 +1326,7 @@ The Nix-native install. Three things happen:
    | `targets/<target-hash>/<skillName>` | The target's record: a hard link of the anchor of the build it links. |
    | `targets/<target-hash>/<skillName>.previous` | The record of the build before it. |
    | `targets/<target-hash>/.target` | A link to the target's resolved dir. |
-   | `lock` | The lock every change below `claude-skills/` takes. |
+   | `lock` | The lock every change below `agent-skills/` takes. |
 
    `<target-hash>` is the first 12 hex characters of the SHA-256 of
    `<target>`'s absolute path with symlinks resolved (so on macOS
@@ -1360,7 +1360,7 @@ The Nix-native install. Three things happen:
    is gone, which its root rarely lets happen, and while a legacy
    `claude-skill-<skillName>` root is left.
 
-   Every change below `claude-skills/`, and every check an install makes
+   Every change below `agent-skills/`, and every check an install makes
    before deciding it has nothing to change, holds an exclusive
    `flock(1)` on its `lock`, taken once per run and released before the
    run starts `git`. Runs of this revision therefore serialize: none
@@ -1370,7 +1370,7 @@ The Nix-native install. Three things happen:
    after its search and reads each entry again under it. A run that
    can't get the lock within 120 seconds
    (`AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT`, falling back to `AGENT_SKILL_FLAKE_GC_LOCK_TIMEOUT`) warns once and changes nothing
-   below `claude-skills/`, which leaves:
+   below `agent-skills/`, which leaves:
 
    - after `install`, the records it would have written missing until
      the next install or reconcile;
@@ -1482,11 +1482,11 @@ nix run .#install -- --scope=personal --profile
 ```
 
 This calls `nix profile install <store-path>`, then symlinks
-`<target>/<skillName>` into `~/.nix-profile/share/claude-skills/`. GC
+`<target>/<skillName>` into `~/.nix-profile/share/agent-skills/`. GC
 protection comes from the profile itself; no separate GC root. The
 aggregate lock is updated the same way as in symlink mode.
 
-To **upgrade** in this mode: `nix profile upgrade --regex 'claude-skill-<name>'`.
+To **upgrade** in this mode: `nix profile upgrade --regex 'agent-skill-<name>'`.
 
 ## User config: `agent-skills-nix apply` and `sync-project`
 
@@ -1554,7 +1554,7 @@ lowercased; the path keeps its case. Write keys in that form.
 
 **`skills` entries** are flake installables, built with `nix build` from
 the repo root (so `path:./…` is relative to the repo). Each must build to a
-package with skills under `share/claude-skills/<name>/`, which every
+package with skills under `share/agent-skills/<name>/`, which every
 builder in this library produces: a single skill (`agent-skill-<owner>-<name>`),
 an aggregate (`agent-skills-<owner>-all`), or a `mkSkillsEnv` bundle. A
 `/nix/store/…` path to such a package is used as it is, without a build.
@@ -1799,8 +1799,9 @@ Removes all three install-side artifacts:
 
 - the user-facing symlink at `<target>/<name>`,
 - this target's GC-root records at
-  `<gcroots-dir>/claude-skills/targets/<target-hash>/<name>` and its
-  `.previous`, its flat roots `claude-skill-<target-hash>-<name>`, and
+  `<gcroots-dir>/agent-skills/targets/<target-hash>/<name>` and its
+  `.previous`, any legacy shared records under `claude-skills/`, its
+  flat roots `claude-skill-<target-hash>-<name>`, and
   every shared root no other target's record uses (other targets'
   records for the same skill, and any legacy `claude-skill-<name>` root,
   stay),
@@ -1815,7 +1816,8 @@ It refuses to touch entries it can't confidently identify as managed by
 this agent-skills-nix lineage (the sentinel must say `managedBy=<this
 lineage>`, or — if the symlink target has been GC'd — a GC root for it
 must exist as a naming-convention fallback: the target's own record
-`claude-skills/targets/<target-hash>/<name>` or flat root
+`agent-skills/targets/<target-hash>/<name>`, legacy shared record
+`claude-skills/targets/<target-hash>/<name>`, flat root
 `claude-skill-<target-hash>-<name>`, or a legacy `claude-skill-<name>`). A user's hand-rolled
 `~/.claude/skills/foo` directory is therefore safe even if `foo`
 happens to match an agent-skills-nix skill name.
@@ -1874,7 +1876,7 @@ indexed by name so you can `cat` it for an overview:
       "originalSkillName": "garnix-ci",
       "version": "0.1.0",
       "contentHash": "v1:sha256:8e51b0c6a2f9...",
-      "storePath": "/nix/store/...-claude-skill-garnix-ci-0.1.0",
+      "storePath": "/nix/store/...-agent-skill-garnix-ci-0.1.0",
       "installedAt": "2026-04-27T12:34:56Z",
       "installedBy": "agent-skills-all"
     }

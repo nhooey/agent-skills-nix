@@ -6,7 +6,8 @@
 #      or an entry in `former_upstream_urls`. This is the strict signal.
 #   2. If the symlink target is broken (store path GC'd), fall back to
 #      checking for a GC root for <name>: the entry's own directory's
-#      record (`claude-skills/targets/<tag>/<name>`, see gc_record_path),
+#      record (`agent-skills/targets/<tag>/<name>`, see gc_record_path),
+#      its legacy shared record (`claude-skills/targets/<tag>/<name>`),
 #      its flat root (`claude-skill-<tag>-<name>`), or the legacy shared
 #      `claude-skill-<name>`. This is a naming-convention
 #      signal — single-lineage assumption: a user with forks of
@@ -15,7 +16,7 @@
 #      lock entry written before installs recorded `managedBy`: the
 #      directory's lock lists <name> with no `managedBy`, and the link
 #      points into that entry's `storePath`, a missing
-#      `/nix/store/*-claude-skill-*` path.
+#      `/nix/store/*-agent-skill-*` or `/nix/store/*-claude-skill-*` path.
 
 # is_ours_live  $entry  $upstream_url
 # Returns 0 if the symlink is alive AND its sentinel's `managedBy` matches
@@ -52,6 +53,7 @@ is_ours_broken() {
   tag=$(gc_root_tag_for "$(dirname "$entry")")
   for root in \
     "$(gc_record_path "$name" "$tag")" \
+    "$(legacy_gc_record_path "$name" "$tag")" \
     "$(flat_gc_root_path "$name" "$tag")" \
     "$(legacy_gc_root_path "$name")"; do
     if [ -L "$root" ] || [ -e "$root" ]; then
@@ -63,8 +65,8 @@ is_ours_broken() {
 
 # is_ours_broken_by_lock  $entry
 # Returns 0 if the lock in the entry's directory lists it with no
-# `managedBy` and a `storePath` that is a missing claude-skill store
-# path, and the link points into that store path.
+# `managedBy` and a `storePath` that is a missing agent-skill or
+# claude-skill store path, and the link points into that store path.
 is_ours_broken_by_lock() {
   local entry="$1" lock name store_path target
   lock="$(dirname "$entry")/$LOCK_FILE"
@@ -79,7 +81,7 @@ is_ours_broken_by_lock() {
     | select((.managedBy // "") == "")
     | .storePath // empty' "$lock" 2>/dev/null) || return 1
   case "$store_path" in
-  /nix/store/*-claude-skill-*) ;;
+  /nix/store/*-agent-skill-* | /nix/store/*-claude-skill-*) ;;
   *) return 1 ;;
   esac
   [ -e "$store_path" ] && return 1

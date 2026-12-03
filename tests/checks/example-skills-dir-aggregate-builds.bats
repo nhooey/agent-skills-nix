@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Inputs: ALL_SKILLS_ROOT — share/claude-skills of the aggregate output.
+# Inputs: ALL_SKILLS_ROOT — share/agent-skills of the aggregate output.
 setup() { source "$BATS_HELPERS"; }
 
 @test "aggregate contains both skills, filters non-skills" {

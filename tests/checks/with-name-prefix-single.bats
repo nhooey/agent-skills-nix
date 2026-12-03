@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Inputs:
-#   WRAPPED_SKILL_ROOT — `$out/share/claude-skills/gstack-example-skill`
+#   WRAPPED_SKILL_ROOT — `$out/share/agent-skills/gstack-example-skill`
 #                       of the wrapped single-skill fixture.
 setup() { source "$BATS_HELPERS"; }
 

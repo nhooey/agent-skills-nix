@@ -17,7 +17,7 @@
 [defaults]
 # Flake installables, or /nix/store paths, whose skills `sync-project`
 # installs into the repository's .agents/skills. Each must build to a
-# package with share/claude-skills/<name>/SKILL.md. Empty: no skills.
+# package with share/agent-skills/<name>/SKILL.md. Empty: no skills.
 skills = []
 
 # One table per repository, keyed by its normalized origin URL, such as

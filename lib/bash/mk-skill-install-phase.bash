@@ -21,7 +21,7 @@ eval "extra_dirs=($extraDirsArgs)"
 normalize_frontmatter_awk=@normalizeFrontmatterAwk@
 script_inputs_path=@scriptInputsPath@
 script_inputs_names=@scriptInputsNames@
-skill_dir="$out/share/claude-skills/$skill_name"
+skill_dir="$out/share/agent-skills/$skill_name"
 mkdir -p "$skill_dir"
 # extraFiles runs first so the canonical files written below
 # (awk-normalized SKILL.md, sentinel) overwrite any same-named

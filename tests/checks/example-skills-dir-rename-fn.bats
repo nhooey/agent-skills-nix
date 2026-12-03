@@ -6,7 +6,7 @@
 setup() { source "$BATS_HELPERS"; }
 
 @test "renameFn output becomes the store dir; original name is gone" {
-  local root="$RENAMED_ALPHA_PKG/share/claude-skills"
+  local root="$RENAMED_ALPHA_PKG/share/agent-skills"
   assert [ -d "$root/$RENAMED_ALPHA_NAME" ]
   assert [ -f "$root/$RENAMED_ALPHA_NAME/SKILL.md" ]
   refute [ -e "$root/alpha" ]
@@ -14,12 +14,12 @@ setup() { source "$BATS_HELPERS"; }
 
 @test "frontmatter name matches the renamed identity" {
   run grep -m1 '^name:' \
-    "$RENAMED_ALPHA_PKG/share/claude-skills/$RENAMED_ALPHA_NAME/SKILL.md"
+    "$RENAMED_ALPHA_PKG/share/agent-skills/$RENAMED_ALPHA_NAME/SKILL.md"
   assert_output "name: $RENAMED_ALPHA_NAME"
 }
 
 @test "sentinel records renamed name + original name as provenance" {
-  local s="$RENAMED_ALPHA_PKG/share/claude-skills/$RENAMED_ALPHA_NAME/.agent-skills-nix-managed.json"
+  local s="$RENAMED_ALPHA_PKG/share/agent-skills/$RENAMED_ALPHA_NAME/.agent-skills-nix-managed.json"
   assert [ -f "$s" ]
   assert_equal "$(jq -r '.skillName' "$s")" "$RENAMED_ALPHA_NAME"
   assert_equal "$(jq -r '.originalSkillName' "$s")" "alpha"

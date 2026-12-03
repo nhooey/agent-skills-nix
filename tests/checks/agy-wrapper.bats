@@ -29,15 +29,15 @@ setup() {
   # Two skill packages laid out as the flake installs them.
   STORE=$(realpath "$BATS_TEST_TMPDIR")/store
   for pkg in pkg-b pkg-a; do
-    mkdir -p "$STORE/$pkg/share/claude-skills"
+    mkdir -p "$STORE/$pkg/share/agent-skills"
   done
   for skill in one two; do
-    mkdir -p "$STORE/pkg-a/share/claude-skills/$skill"
-    touch "$STORE/pkg-a/share/claude-skills/$skill/SKILL.md"
+    mkdir -p "$STORE/pkg-a/share/agent-skills/$skill"
+    touch "$STORE/pkg-a/share/agent-skills/$skill/SKILL.md"
   done
-  mkdir -p "$STORE/pkg-b/share/claude-skills/three"
-  touch "$STORE/pkg-b/share/claude-skills/three/SKILL.md"
-  mkdir -p "$STORE/pkg-b/share/claude-skills/empty"
+  mkdir -p "$STORE/pkg-b/share/agent-skills/three"
+  touch "$STORE/pkg-b/share/agent-skills/three/SKILL.md"
+  mkdir -p "$STORE/pkg-b/share/agent-skills/empty"
 
   REPO=$(realpath "$BATS_TEST_TMPDIR")/repo
   git init -q "$REPO"
@@ -46,10 +46,10 @@ setup() {
 
 link_skills() {
   mkdir -p .agents/skills
-  ln -s "$STORE/pkg-b/share/claude-skills/three" .agents/skills/three
-  ln -s "$STORE/pkg-a/share/claude-skills/one" .agents/skills/one
-  ln -s "$STORE/pkg-a/share/claude-skills/two" .agents/skills/two
-  ln -s "$STORE/pkg-b/share/claude-skills/empty" .agents/skills/empty
+  ln -s "$STORE/pkg-b/share/agent-skills/three" .agents/skills/three
+  ln -s "$STORE/pkg-a/share/agent-skills/one" .agents/skills/one
+  ln -s "$STORE/pkg-a/share/agent-skills/two" .agents/skills/two
+  ln -s "$STORE/pkg-b/share/agent-skills/empty" .agents/skills/empty
   mkdir -p .agents/skills/plain
   touch .agents/skills/plain/SKILL.md
 }
@@ -59,8 +59,8 @@ link_skills() {
   run "$AGY_WRAPPER" --print 'hello world'
   assert_success
   assert_output "$(printf '%s\n' \
-    --add-dir "$STORE/pkg-a/share/claude-skills" \
-    --add-dir "$STORE/pkg-b/share/claude-skills" \
+    --add-dir "$STORE/pkg-a/share/agent-skills" \
+    --add-dir "$STORE/pkg-b/share/agent-skills" \
     --print 'hello world')"
 }
 
@@ -69,7 +69,24 @@ link_skills() {
   run "$AGY_WRAPPER"
   assert_success
   run jq -c '.' .agents/skills.json
-  assert_output "{\"entries\":[{\"path\":\"$STORE/pkg-a/share/claude-skills\"},{\"path\":\"$STORE/pkg-b/share/claude-skills\"}]}"
+  assert_output "{\"entries\":[{\"path\":\"$STORE/pkg-a/share/agent-skills\"},{\"path\":\"$STORE/pkg-b/share/agent-skills\"}]}"
+}
+
+@test "recognizes both share/agent-skills and legacy share/claude-skills together" {
+  mkdir -p "$STORE/pkg-legacy/share/claude-skills/legacy-one"
+  touch "$STORE/pkg-legacy/share/claude-skills/legacy-one/SKILL.md"
+  mkdir -p .agents/skills
+  ln -s "$STORE/pkg-a/share/agent-skills/one" .agents/skills/one
+  ln -s "$STORE/pkg-legacy/share/claude-skills/legacy-one" .agents/skills/legacy-one
+
+  run "$AGY_WRAPPER" --print hi
+  assert_success
+  assert_output "$(printf '%s\n' \
+    --add-dir "$STORE/pkg-a/share/agent-skills" \
+    --add-dir "$STORE/pkg-legacy/share/claude-skills" \
+    --print hi)"
+  run jq -c '.' .agents/skills.json
+  assert_output "{\"entries\":[{\"path\":\"$STORE/pkg-a/share/agent-skills\"},{\"path\":\"$STORE/pkg-legacy/share/claude-skills\"}]}"
 }
 
 @test "a second run leaves skills.json untouched" {
@@ -149,8 +166,8 @@ EOF
   assert_success
   assert_output "$(printf 'wrapper:%s\n' \
     --exec -- "$BATS_TEST_TMPDIR/stub/agy" \
-    --add-dir "$STORE/pkg-a/share/claude-skills" \
-    --add-dir "$STORE/pkg-b/share/claude-skills" \
+    --add-dir "$STORE/pkg-a/share/agent-skills" \
+    --add-dir "$STORE/pkg-b/share/agent-skills" \
     --print 'hello world')"
 }
 
@@ -170,7 +187,7 @@ EOF
   run "$AGY_WRAPPER" --print 'hello world'
   assert_success
   assert_output "$(printf '%s\n' \
-    --add-dir "$STORE/pkg-a/share/claude-skills" \
-    --add-dir "$STORE/pkg-b/share/claude-skills" \
+    --add-dir "$STORE/pkg-a/share/agent-skills" \
+    --add-dir "$STORE/pkg-b/share/agent-skills" \
     --print 'hello world')"
 }

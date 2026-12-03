@@ -398,7 +398,7 @@ let
     in
     assert assertValidSkillName name "skill name";
     pkgs.stdenvNoCC.mkDerivation {
-      pname = "claude-skill-${name}";
+      pname = "agent-skill-${name}";
       inherit version src;
       dontBuild = true;
       nativeBuildInputs = [ pkgs.jq ] ++ lib.optional (scriptInputs != [ ]) pkgs.makeWrapper;

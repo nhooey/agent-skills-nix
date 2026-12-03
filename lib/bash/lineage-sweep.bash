@@ -33,46 +33,48 @@ sweep_report() {
   swept=$((swept + 1))
 }
 
-# gc_gone_target_dirs — print each target's records dir whose .target
-# points at a dir that is gone, one a line, sorted.
+# gc_gone_target_dirs [<targets-dir>] — print each target's records dir
+# whose .target points at a dir that is gone, one a line, sorted.
 gc_gone_target_dirs() {
-  local dir link
+  local targets_dir=${1:-$gc_targets_dir} dir link
   while IFS=$'\t' read -r dir link; do
     [ -e "$link" ] || printf '%s\n' "$dir"
-  done < <(find "$gc_targets_dir" -mindepth 2 -maxdepth 2 -name "$GC_TARGET_RECORD" -type l \
+  done < <(find "$targets_dir" -mindepth 2 -maxdepth 2 -name "$GC_TARGET_RECORD" -type l \
     -printf '%h\t%l\n' 2>/dev/null | sort)
 }
 
-# sweep_shared_gc_roots — prune the shared layout (see scope.bash) under
-# its lock:
+# sweep_shared_gc_roots_dir <shared-dir> <is-legacy> — prune one shared
+# layout dir (agent-skills/ or legacy claude-skills/) under its lock:
 #   - every record of a target whose .target points at a dir that is gone;
 #   - this target's previous-build records whose current record is gone
 #     (prune-gc-roots drops other targets');
 #   - every record of a shared root whose store path is gone, and the root;
 #   - every shared root no record uses any more, and any without an anchor.
-# It first relinks this target's records that a copy of the GC-roots dir
-# split from their anchors (gc_target_relink). It reads every target's
-# .target, this target's records and the shared roots; every target's
-# records only for a shared root whose store path is gone, which a root
-# rarely lets happen, and for a legacy root (shared_current_store_paths).
-# The lock entry goes too when a record of this target's current build
-# goes with its store path. A dry run lists the records it would remove,
-# and the shared roots no record uses already, not those its removals
-# would leave unused.
-sweep_shared_gc_roots() {
-  [ -d "$gc_shared_dir" ] || return 0
+# When <is-legacy> is 1 and not a dry run, also removes the empty legacy
+# claude-skills/ directory tree once nothing is left in it.
+sweep_shared_gc_roots_dir() {
+  local shared_dir=$1 is_legacy=$2
+  [ -d "$shared_dir" ] || return 0
+  local store_dir=$shared_dir/store targets_dir=$shared_dir/targets
+  local target_dir=$targets_dir/${gc_root_tag:-}
   local dir rec base root anchor
   local -a gone_dirs=() recs=()
   if [ "$dry_run" != "1" ]; then
-    gc_roots_lock || return 0
+    if [ "$is_legacy" = "1" ]; then
+      legacy_gc_roots_lock || return 0
+    else
+      gc_roots_lock || return 0
+    fi
     # Every writer holds the lock, so anything in tmp/ is a stopped run's.
-    find "$gc_shared_dir/tmp" -mindepth 1 -maxdepth 1 -delete 2>/dev/null || true
-    gc_target_relink
+    find "$shared_dir/tmp" -mindepth 1 -maxdepth 1 -delete 2>/dev/null || true
+    if [ "$is_legacy" != "1" ]; then
+      gc_target_relink
+    fi
   fi
 
   # Records go first; the roots they leave without a record go in the
   # last pass, which reports them.
-  mapfile -t gone_dirs < <(gc_gone_target_dirs)
+  mapfile -t gone_dirs < <(gc_gone_target_dirs "$targets_dir")
   for dir in "${gone_dirs[@]}"; do
     recs=("$dir"/* "$dir/$GC_TARGET_RECORD")
     [ "$dry_run" = "1" ] || rm -rf -- "$dir"
@@ -81,7 +83,7 @@ sweep_shared_gc_roots() {
     done
   done
 
-  for rec in "$gc_target_dir"/*"$GC_ROOT_PREVIOUS_SUFFIX"; do
+  for rec in "$target_dir"/*"$GC_ROOT_PREVIOUS_SUFFIX"; do
     if [ ! -f "$rec" ] || [ -f "${rec%"$GC_ROOT_PREVIOUS_SUFFIX"}" ]; then
       continue
     fi
@@ -90,17 +92,17 @@ sweep_shared_gc_roots() {
   done
 
   while IFS= read -r base; do
-    root=$gc_store_dir/$base
+    root=$store_dir/$base
     anchor=$root$GC_ANCHOR_SUFFIX
     recs=()
     if [ -f "$anchor" ]; then
-      mapfile -t recs < <(find "$gc_targets_dir" -mindepth 2 -maxdepth 2 -type f \
+      mapfile -t recs < <(find "$targets_dir" -mindepth 2 -maxdepth 2 -type f \
         -samefile "$anchor" 2>/dev/null | sort)
     fi
     for rec in "${recs[@]}"; do
       if [ "$dry_run" != "1" ]; then
         rm -f -- "$rec"
-        if [ "${rec%/*}" = "$gc_target_dir" ] && [ "${rec%"$GC_ROOT_PREVIOUS_SUFFIX"}" = "$rec" ]; then
+        if [ "${rec%/*}" = "$target_dir" ] && [ "${rec%"$GC_ROOT_PREVIOUS_SUFFIX"}" = "$rec" ]; then
           lock_remove "${rec##*/}"
         fi
       fi
@@ -108,19 +110,31 @@ sweep_shared_gc_roots() {
     done
     [ "$dry_run" = "1" ] || rm -f -- "$root" "$anchor"
     sweep_report 'target gone' "$root"
-  done < <(find "$gc_store_dir" -mindepth 1 -maxdepth 1 -xtype l -printf '%f\n' 2>/dev/null | sort)
+  done < <(find "$store_dir" -mindepth 1 -maxdepth 1 -xtype l -printf '%f\n' 2>/dev/null | sort)
 
   while IFS= read -r base; do
-    root=$gc_store_dir/${base%"$GC_ANCHOR_SUFFIX"}
-    [ "$dry_run" = "1" ] || rm -f -- "$root" "$gc_store_dir/$base"
+    root=$store_dir/${base%"$GC_ANCHOR_SUFFIX"}
+    [ "$dry_run" = "1" ] || rm -f -- "$root" "$store_dir/$base"
     sweep_report 'no record left' "$root"
-  done < <(find "$gc_store_dir" -mindepth 1 -maxdepth 1 -type f -name "*$GC_ANCHOR_SUFFIX" -links 1 \
+  done < <(find "$store_dir" -mindepth 1 -maxdepth 1 -type f -name "*$GC_ANCHOR_SUFFIX" -links 1 \
     -printf '%f\n' 2>/dev/null | sort)
   while IFS= read -r base; do
-    [ -f "$gc_store_dir/$base$GC_ANCHOR_SUFFIX" ] && continue
-    [ "$dry_run" = "1" ] || rm -f -- "$gc_store_dir/$base"
-    sweep_report 'no record left' "$gc_store_dir/$base"
-  done < <(find "$gc_store_dir" -mindepth 1 -maxdepth 1 -type l -printf '%f\n' 2>/dev/null | sort)
+    [ -f "$store_dir/$base$GC_ANCHOR_SUFFIX" ] && continue
+    [ "$dry_run" = "1" ] || rm -f -- "$store_dir/$base"
+    sweep_report 'no record left' "$store_dir/$base"
+  done < <(find "$store_dir" -mindepth 1 -maxdepth 1 -type l -printf '%f\n' 2>/dev/null | sort)
+
+  if [ "$is_legacy" = "1" ] && [ "$dry_run" != "1" ]; then
+    gc_cleanup_empty_legacy_shared_dir
+    legacy_gc_roots_unlock
+  fi
+}
+
+# sweep_shared_gc_roots — prune both the current agent-skills/ layout and
+# the previous claude-skills/ layout (see scope.bash).
+sweep_shared_gc_roots() {
+  sweep_shared_gc_roots_dir "$gc_shared_dir" 0
+  sweep_shared_gc_roots_dir "$legacy_gc_shared_dir" 1
 }
 
 # shared_current_store_paths [<name>...] — print each store path a current
@@ -131,27 +145,33 @@ sweep_shared_gc_roots() {
 # without the lock still finds them. Reads every record, so lineage_sweep
 # calls it only when a legacy root needs it.
 shared_current_store_paths() {
-  [ -d "$gc_targets_dir" ] || return 0
-  local -A current=() gone=() skip=()
-  local dir name ino base
+  local -A skip=()
+  local name shared_dir targets_dir store_dir target_dir dir ino base
   for name in "$@"; do
     skip[$name]=1
   done
-  while IFS= read -r dir; do
-    gone[$dir]=1
-  done < <(gc_gone_target_dirs)
-  while IFS=$'\t' read -r dir name ino; do
-    if [ -n "${gone[$dir]+x}" ] || { [ "$dir" = "$gc_target_dir" ] && [ -n "${skip[$name]+x}" ]; }; then
-      continue
-    fi
-    current[$ino]=1
-  done < <(find "$gc_targets_dir" -mindepth 2 -maxdepth 2 -type f \
-    ! -name "*$GC_ROOT_PREVIOUS_SUFFIX" -printf '%h\t%f\t%i\n' 2>/dev/null)
-  while IFS=$'\t' read -r ino base; do
-    [ -n "${current[$ino]+x}" ] || continue
-    readlink "$gc_store_dir/${base%"$GC_ANCHOR_SUFFIX"}" || true
-  done < <(find "$gc_store_dir" -mindepth 1 -maxdepth 1 -type f -name "*$GC_ANCHOR_SUFFIX" \
-    -printf '%i\t%f\n' 2>/dev/null)
+  for shared_dir in "$gc_shared_dir" "$legacy_gc_shared_dir"; do
+    targets_dir=$shared_dir/targets
+    store_dir=$shared_dir/store
+    target_dir=$targets_dir/${gc_root_tag:-}
+    [ -d "$targets_dir" ] || continue
+    local -A current=() gone=()
+    while IFS= read -r dir; do
+      gone[$dir]=1
+    done < <(gc_gone_target_dirs "$targets_dir")
+    while IFS=$'\t' read -r dir name ino; do
+      if [ -n "${gone[$dir]+x}" ] || { [ "$dir" = "$target_dir" ] && [ -n "${skip[$name]+x}" ]; }; then
+        continue
+      fi
+      current[$ino]=1
+    done < <(find "$targets_dir" -mindepth 2 -maxdepth 2 -type f \
+      ! -name "*$GC_ROOT_PREVIOUS_SUFFIX" -printf '%h\t%f\t%i\n' 2>/dev/null)
+    while IFS=$'\t' read -r ino base; do
+      [ -n "${current[$ino]+x}" ] || continue
+      readlink "$store_dir/${base%"$GC_ANCHOR_SUFFIX"}" || true
+    done < <(find "$store_dir" -mindepth 1 -maxdepth 1 -type f -name "*$GC_ANCHOR_SUFFIX" \
+      -printf '%i\t%f\n' 2>/dev/null)
+  done
 }
 
 lineage_sweep() {

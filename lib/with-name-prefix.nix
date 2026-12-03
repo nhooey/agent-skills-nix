@@ -9,7 +9,7 @@
 #     other vendored packs in `~/.claude/skills/`.
 #
 # Behavior: produces a new derivation with the same on-disk contents as
-# the input but moved to `share/claude-skills/<prefix>-<oldName>/`. The
+# the input but moved to `share/agent-skills/<prefix>-<oldName>/`. The
 # `SKILL.md` frontmatter `name:` and the `.agent-skills-nix-managed.json`
 # sentinel `skillName` are rewritten to the prefixed name, and its
 # `contentHash` becomes a hash of the original's and the new name, so it
@@ -94,7 +94,7 @@ let
       + "Use a shorter `namePrefix`."
     );
     pkgs.stdenvNoCC.mkDerivation {
-      pname = "claude-skill-${newName}";
+      pname = "agent-skill-${newName}";
       version = drv.version or "0.1.0";
       dontUnpack = true;
       nativeBuildInputs = [ pkgs.jq ];
@@ -105,7 +105,8 @@ let
       # The install script lives in its own file; see it for each value.
       installPhase = "source ${
         pkgs.replaceVars ./bash/with-name-prefix-install-phase.bash {
-          srcDir = lib.escapeShellArg "${drv}/share/claude-skills/${oldName}";
+          srcRoot = lib.escapeShellArg "${drv}";
+          oldName = lib.escapeShellArg oldName;
           newName = lib.escapeShellArg newName;
           normalizeFrontmatterAwk = lib.escapeShellArg normalizeFrontmatterAwk;
           contentHashBash = lib.escapeShellArg "${./bash/content-hash.bash}";
@@ -128,7 +129,7 @@ if isEnv then
     }) members;
   in
   pkgs.symlinkJoin {
-    name = "${validPrefix}-${skill.name or "claude-skills-env"}";
+    name = "${validPrefix}-${skill.name or "agent-skills-env"}";
     paths = map (m: m.drv) wrapped;
     passthru = {
       isFlakeSkillsEnv = true;

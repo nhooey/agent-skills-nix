@@ -21,14 +21,16 @@
 # Install-layout constants — single source of truth for the on-disk shapes
 # the verb scripts and the sourced helper modules (ownership/lock/sweep) all
 # share. Sourced first, so they are in scope for every later module.
-SKILLS_SHARE_SUBDIR="share/claude-skills" # per-skill content path under a skill's store output
-GC_ROOT_PREFIX="claude-skill-"            # flat GC-root filename prefix
-GC_ROOT_TAG_LEN=12                        # hex chars of the target-dir hash in a tag
-GC_ROOT_RECORD_SUFFIX=".target"           # suffix of a flat record naming a tag's target dir
-GC_ROOT_PREVIOUS_SUFFIX=".previous"       # suffix of a previous-build record or root
-GC_SHARED_SUBDIR="claude-skills"          # the shared layout's dir under the GC-roots dir
-GC_TARGET_RECORD=".target"                # a target's record of its own dir, in its records dir
-GC_ANCHOR_SUFFIX=".refs"                  # suffix of a shared root's anchor file
+SKILLS_SHARE_SUBDIR="share/agent-skills"         # per-skill content path under a skill's store output
+LEGACY_SKILLS_SHARE_SUBDIR="share/claude-skills" # legacy share path from older agent-skills-nix builds
+GC_ROOT_PREFIX="claude-skill-"                   # flat GC-root filename prefix (legacy layout)
+GC_ROOT_TAG_LEN=12                               # hex chars of the target-dir hash in a tag
+GC_ROOT_RECORD_SUFFIX=".target"                  # suffix of a flat record naming a tag's target dir
+GC_ROOT_PREVIOUS_SUFFIX=".previous"              # suffix of a previous-build record or root
+GC_SHARED_SUBDIR="agent-skills"                  # the shared layout's dir under the GC-roots dir
+LEGACY_GC_SHARED_SUBDIR="claude-skills"          # previous shared layout's dir, still migrated & reaped
+GC_TARGET_RECORD=".target"                       # a target's record of its own dir, in its records dir
+GC_ANCHOR_SUFFIX=".refs"                         # suffix of a shared root's anchor file
 # Wait timeout for the shared layout's lock (seconds), reading
 # <ENV_PREFIX>_GC_LOCK_TIMEOUT with legacy fallback.
 GC_LOCK_TIMEOUT=$(resolve_tool_env GC_LOCK_TIMEOUT 120)
@@ -52,7 +54,7 @@ find_sentinel_file() {
 # every install target (the user scope, each project's skill dir, each
 # custom root) keeps a record per skill pointing at it:
 #
-#   <gcroots_dir>/claude-skills/
+#   <gcroots_dir>/agent-skills/
 #     lock                          flock(1) lock over everything below
 #     store/<hash>-<name>           -> /nix/store/<hash>-<name>, the root
 #     store/<hash>-<name>.refs      the anchor: a regular file holding the
@@ -82,7 +84,7 @@ find_sentinel_file() {
 # points at a dir that is gone, and with them every root no other record
 # uses.
 #
-# Every change below claude-skills/, and every check an install makes
+# Every change below agent-skills/, and every check an install makes
 # before deciding there's nothing to change, happens under an exclusive
 # flock(1) on its lock, taken once per run and released before the run
 # starts programs that may outlive it (gc_roots_unlock). Runs of this
@@ -90,8 +92,15 @@ find_sentinel_file() {
 # link count and removing it, nor remove a target's records while an
 # install into it is checking them. A run that can't get the lock in
 # GC_LOCK_TIMEOUT seconds (AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT) changes
-# nothing below claude-skills/ for the rest of the run. Revisions before
-# the shared layout take no lock, and never touch claude-skills/.
+# nothing below agent-skills/ for the rest of the run. Revisions before
+# the shared layout take no lock, and never touch agent-skills/.
+#
+# Records under <gcroots_dir>/claude-skills/ are the previous shared
+# layout written by earlier revisions: install and reconcile move a
+# target's own records into agent-skills/ (migrate_legacy_shared_gc_roots),
+# and lineage_sweep and prune-gc-roots prune claude-skills/ alongside
+# agent-skills/, removing the empty claude-skills/ dir once nothing is
+# left in it.
 #
 # Counting by link count needs the hard links kept: a copy of the GC-roots
 # dir made without them (`cp -r`, macOS's `cp -a`, `rsync` without -H)
@@ -125,18 +134,29 @@ gc_root_tag_for() {
 
 # gc_layout_init — set the shared layout's paths from gcroots_dir and
 # gc_root_tag (empty when the caller has no target): gc_shared_dir,
-# gc_store_dir, gc_targets_dir and gc_target_dir.
+# gc_store_dir, gc_targets_dir and gc_target_dir, and the matching
+# legacy_gc_* paths for the previous claude-skills/ layout.
 gc_layout_init() {
   gc_shared_dir=$gcroots_dir/$GC_SHARED_SUBDIR
   gc_store_dir=$gc_shared_dir/store
   gc_targets_dir=$gc_shared_dir/targets
   gc_target_dir=$gc_targets_dir/${gc_root_tag:-}
+  legacy_gc_shared_dir=$gcroots_dir/$LEGACY_GC_SHARED_SUBDIR
+  legacy_gc_store_dir=$legacy_gc_shared_dir/store
+  legacy_gc_targets_dir=$legacy_gc_shared_dir/targets
+  legacy_gc_target_dir=$legacy_gc_targets_dir/${gc_root_tag:-}
 }
 
 # gc_record_path <name> [<tag>] -> the record for <name> in the target with
 # <tag> (default: this run's target_root).
 gc_record_path() {
   printf '%s/%s/%s' "$gc_targets_dir" "${2:-$gc_root_tag}" "$1"
+}
+
+# legacy_gc_record_path <name> [<tag>] -> the record for <name> in the
+# previous claude-skills/ shared layout.
+legacy_gc_record_path() {
+  printf '%s/%s/%s' "$legacy_gc_targets_dir" "${2:-$gc_root_tag}" "$1"
 }
 
 # gc_roots_lock — take the exclusive lock on the shared layout, once per
@@ -167,21 +187,70 @@ gc_roots_lock() {
   fi
 }
 
+# legacy_gc_roots_lock — take the exclusive lock on the previous
+# claude-skills/ shared layout when it exists, without creating it.
+legacy_gc_roots_lock() {
+  [ -n "${legacy_gc_roots_lock_fd:-}" ] && return 0
+  [ -z "${legacy_gc_roots_lock_failed:-}" ] || return 1
+  [ -d "$legacy_gc_shared_dir" ] || return 1
+  if ! exec {legacy_gc_roots_lock_fd}>>"$legacy_gc_shared_dir/lock"; then
+    unset legacy_gc_roots_lock_fd
+    legacy_gc_roots_lock_failed=1
+    printf 'WARNING: could not open %s\n' "$legacy_gc_shared_dir/lock" >&2
+    return 1
+  fi
+  if flock -x -n "$legacy_gc_roots_lock_fd"; then
+    return 0
+  fi
+  printf 'Waiting for %s...\n' "$legacy_gc_shared_dir/lock" >&2
+  if ! flock -x -w "$GC_LOCK_TIMEOUT" "$legacy_gc_roots_lock_fd"; then
+    exec {legacy_gc_roots_lock_fd}>&-
+    unset legacy_gc_roots_lock_fd
+    legacy_gc_roots_lock_failed=1
+    printf 'WARNING: timed out waiting for %s\n' "$legacy_gc_shared_dir/lock" >&2
+    return 1
+  fi
+}
+
+# legacy_gc_roots_unlock — release the previous shared layout's lock.
+legacy_gc_roots_unlock() {
+  [ -n "${legacy_gc_roots_lock_fd:-}" ] || return 0
+  exec {legacy_gc_roots_lock_fd}>&-
+  unset legacy_gc_roots_lock_fd
+}
+
 # gc_roots_unlock — release the lock, before a run starts programs that
 # may outlive it, such as git, whose fsmonitor daemon would otherwise
 # inherit the lock's file descriptor and hold the lock.
 gc_roots_unlock() {
-  [ -n "${gc_roots_lock_fd:-}" ] || return 0
-  exec {gc_roots_lock_fd}>&-
-  unset gc_roots_lock_fd
+  if [ -n "${gc_roots_lock_fd:-}" ]; then
+    exec {gc_roots_lock_fd}>&-
+    unset gc_roots_lock_fd
+  fi
+  legacy_gc_roots_unlock
 }
 
-# gc_anchor_of <record> -> the anchor <record> is a hard link of, from the
-# store path it holds; nothing for an empty or unreadable record.
+# gc_cleanup_empty_legacy_shared_dir — under the legacy lock: remove empty
+# target dirs and, when neither targets/ nor store/ holds anything left,
+# remove the empty legacy claude-skills/ directory tree.
+gc_cleanup_empty_legacy_shared_dir() {
+  [ -d "$legacy_gc_shared_dir" ] || return 0
+  find "$legacy_gc_targets_dir" -mindepth 1 -maxdepth 1 -type d -empty -delete 2>/dev/null || true
+  find "$legacy_gc_shared_dir/tmp" -mindepth 1 -maxdepth 1 -delete 2>/dev/null || true
+  rmdir "$legacy_gc_shared_dir/tmp" "$legacy_gc_targets_dir" "$legacy_gc_store_dir" 2>/dev/null || true
+  if [ ! -d "$legacy_gc_targets_dir" ] && [ ! -d "$legacy_gc_store_dir" ]; then
+    rm -f "$legacy_gc_shared_dir/lock"
+    rmdir "$legacy_gc_shared_dir" 2>/dev/null || true
+  fi
+  return 0
+}
+
+# gc_anchor_of <record> [<store-dir>] -> the anchor <record> is a hard link
+# of, from the store path it holds; nothing for an empty or unreadable record.
 gc_anchor_of() {
-  local sp=""
+  local sp="" store_dir=${2:-$gc_store_dir}
   read -r sp <"$1" 2>/dev/null || true
-  [ -n "$sp" ] && printf '%s/%s%s' "$gc_store_dir" "${sp##*/}" "$GC_ANCHOR_SUFFIX"
+  [ -n "$sp" ] && printf '%s/%s%s' "$store_dir" "${sp##*/}" "$GC_ANCHOR_SUFFIX"
   return 0
 }
 
@@ -256,17 +325,24 @@ gc_anchor_release() {
   return 0
 }
 
-# gc_record_remove <record>... — under the lock: remove each record, and
-# each root no record uses any more.
-gc_record_remove() {
-  local rec
+# gc_record_remove_in <store-dir> <record>... — under the layout's lock:
+# remove each record, and each root in <store-dir> no record uses any more.
+gc_record_remove_in() {
+  local store_dir=$1 rec
+  shift
   local -a anchors=()
   for rec in "$@"; do
     [ -f "$rec" ] || continue
-    anchors+=("$(gc_anchor_of "$rec")")
+    anchors+=("$(gc_anchor_of "$rec" "$store_dir")")
     rm -f -- "$rec"
   done
   gc_anchor_release "${anchors[@]}"
+}
+
+# gc_record_remove <record>... — under the lock: remove each record, and
+# each root no record uses any more.
+gc_record_remove() {
+  gc_record_remove_in "$gc_store_dir" "$@"
 }
 
 # flat_gc_root_path <name> [<tag>] -> the flat root for <name> in the
@@ -276,17 +352,27 @@ flat_gc_root_path() {
 }
 
 # remove_gc_roots <name> — remove this target's current and previous-build
-# records for <name>, every shared root no other record uses, and the
-# target's flat roots for <name>. A lock that can't be had leaves the
-# records, and so their roots, in place.
+# records for <name> (in both agent-skills/ and legacy claude-skills/),
+# every shared root no other record uses, and the target's flat roots for
+# <name>. A lock that can't be had leaves the records, and so their roots,
+# in place.
 remove_gc_roots() {
-  local rec flat
+  local rec legacy_rec flat
   rec=$(gc_record_path "$1")
+  legacy_rec=$(legacy_gc_record_path "$1")
   flat=$(flat_gc_root_path "$1")
   rm -f "$flat" "$flat$GC_ROOT_PREVIOUS_SUFFIX"
   if [ -f "$rec" ] || [ -f "$rec$GC_ROOT_PREVIOUS_SUFFIX" ]; then
-    gc_roots_lock || return 0
-    gc_record_remove "$rec" "$rec$GC_ROOT_PREVIOUS_SUFFIX"
+    if gc_roots_lock; then
+      gc_record_remove "$rec" "$rec$GC_ROOT_PREVIOUS_SUFFIX"
+    fi
+  fi
+  if [ -f "$legacy_rec" ] || [ -f "$legacy_rec$GC_ROOT_PREVIOUS_SUFFIX" ]; then
+    if legacy_gc_roots_lock; then
+      gc_record_remove_in "$legacy_gc_store_dir" "$legacy_rec" "$legacy_rec$GC_ROOT_PREVIOUS_SUFFIX"
+      gc_cleanup_empty_legacy_shared_dir
+      legacy_gc_roots_unlock
+    fi
   fi
   return 0
 }
@@ -365,10 +451,66 @@ ensure_gc_root_record() {
     ;;
   esac
   gc_target_relink
+  if ! migrate_legacy_shared_gc_roots; then
+    printf 'WARNING: could not move every legacy shared GC root of %s into %s/\n' "$target_root" "$GC_SHARED_SUBDIR" >&2
+    return 1
+  fi
   if ! migrate_flat_gc_roots; then
     printf 'WARNING: could not move every flat GC root of %s into records\n' "$target_root" >&2
     return 1
   fi
+}
+
+# migrate_legacy_shared_gc_roots — under the lock, with the target's record
+# of its dir written: move this target's records from the previous
+# claude-skills/ shared layout into agent-skills/, removing each legacy
+# record and any legacy shared root left unused after its new record is
+# written, and cleaning up an empty claude-skills/ directory.
+migrate_legacy_shared_gc_roots() {
+  [ -d "$legacy_gc_target_dir" ] || return 0
+  legacy_gc_roots_lock || return 1
+  local rec name sp status=0
+  local -a recs=()
+  for rec in "$legacy_gc_target_dir"/*; do
+    [ -f "$rec" ] && recs+=("$rec")
+  done
+  if [ "${#recs[@]}" -gt 0 ]; then
+    mkdir -p "$gc_target_dir" 2>/dev/null || {
+      legacy_gc_roots_unlock
+      return 1
+    }
+  fi
+  # Current records first, so a previous-build record they displace is known.
+  for rec in "${recs[@]}"; do
+    case "$rec" in *"$GC_ROOT_PREVIOUS_SUFFIX") continue ;; esac
+    name=${rec##*/}
+    sp=""
+    read -r sp <"$rec" 2>/dev/null || true
+    if [ -n "$sp" ] && [ -e "$sp" ] && ! ensure_gc_root "$name" "$sp"; then
+      status=1
+      continue
+    fi
+    gc_record_remove_in "$legacy_gc_store_dir" "$rec"
+  done
+  for rec in "${recs[@]}"; do
+    case "$rec" in *"$GC_ROOT_PREVIOUS_SUFFIX") ;; *) continue ;; esac
+    name=${rec##*/}
+    sp=""
+    read -r sp <"$rec" 2>/dev/null || true
+    if [ -n "$sp" ] && [ -e "$sp" ] && [ ! -f "$gc_target_dir/$name" ] &&
+      ! { gc_shared_root_ensure "$sp" && gc_record_link "$gc_target_dir/$name" "$sp"; }; then
+      status=1
+      continue
+    fi
+    gc_record_remove_in "$legacy_gc_store_dir" "$rec"
+  done
+  if [ "$status" -eq 0 ]; then
+    rm -f "$legacy_gc_target_dir/$GC_TARGET_RECORD"
+    rmdir "$legacy_gc_target_dir" 2>/dev/null || true
+    gc_cleanup_empty_legacy_shared_dir
+  fi
+  legacy_gc_roots_unlock
+  return "$status"
 }
 
 # migrate_flat_gc_roots — under the lock, with the target's record of its
@@ -475,12 +617,27 @@ usage_error() {
   printf '  See `%s --help` for usage.\n' "$app_name" >&2
 }
 
+# skill_subpath_for <store-path> <skill-name> -> the skill's content dir
+# inside <store-path>, preferring $SKILLS_SHARE_SUBDIR (share/agent-skills)
+# and falling back to $LEGACY_SKILLS_SHARE_SUBDIR (share/claude-skills) for
+# skills built by older revisions of agent-skills-nix.
+skill_subpath_for() {
+  local sp=$1 name=$2
+  if [ -d "$sp/$SKILLS_SHARE_SUBDIR/$name" ]; then
+    printf '%s/%s/%s' "$sp" "$SKILLS_SHARE_SUBDIR" "$name"
+  elif [ -d "$sp/$LEGACY_SKILLS_SHARE_SUBDIR/$name" ]; then
+    printf '%s/%s/%s' "$sp" "$LEGACY_SKILLS_SHARE_SUBDIR" "$name"
+  else
+    printf '%s/%s/%s' "$sp" "$SKILLS_SHARE_SUBDIR" "$name"
+  fi
+}
+
 # Split a `name:store_path` skills_list entry into globals: sets skill_name,
 # store_path, and the derived skill_subpath (the installed content dir).
 parse_skill_entry() {
   skill_name=${1%%:*}
   store_path=${1#*:}
-  skill_subpath="${store_path}/${SKILLS_SHARE_SUBDIR}/${skill_name}"
+  skill_subpath=$(skill_subpath_for "$store_path" "$skill_name")
 }
 
 # Walk up from $PWD looking for .git/ (preferred) or flake.nix (fallback).

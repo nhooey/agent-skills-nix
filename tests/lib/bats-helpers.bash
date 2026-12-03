@@ -45,8 +45,8 @@ snapshot_fs() {
 # the tests pin the on-disk names independently of the code that writes
 # them. A target with tag <tag> (the first 12 hex of sha256(resolved
 # dir)) records each skill <name> it installs as
-#   $GCROOTS_DIR/claude-skills/targets/<tag>/<name>
-# a hard link of its build's anchor, $GCROOTS_DIR/claude-skills/store/
+#   $GCROOTS_DIR/agent-skills/targets/<tag>/<name>
+# a hard link of its build's anchor, $GCROOTS_DIR/agent-skills/store/
 # <store-path-name>.refs, beside the shared root, store/<store-path-name>,
 # a link to the store path.
 
@@ -54,12 +54,40 @@ snapshot_fs() {
 # <target-dir> (default: $CUSTOM_TARGET) makes for <name>.
 gc_record() {
   local name=$1 dir=${2:-$CUSTOM_TARGET}
-  printf '%s/claude-skills/targets/%s/%s' "$GCROOTS_DIR" "$(gc_root_tag "$dir")" "$name"
+  printf '%s/agent-skills/targets/%s/%s' "$GCROOTS_DIR" "$(gc_root_tag "$dir")" "$name"
 }
 
 # gc_shared_root <store-path>  ->  the shared root for <store-path>.
 gc_shared_root() {
+  printf '%s/agent-skills/store/%s' "$GCROOTS_DIR" "${1##*/}"
+}
+
+# legacy_gc_record <name> [<target-dir>]  ->  the record in the previous
+# claude-skills/ shared layout.
+legacy_gc_record() {
+  local name=$1 dir=${2:-$CUSTOM_TARGET}
+  printf '%s/claude-skills/targets/%s/%s' "$GCROOTS_DIR" "$(gc_root_tag "$dir")" "$name"
+}
+
+# legacy_gc_shared_root <store-path>  ->  the shared root in the previous
+# claude-skills/ shared layout.
+legacy_gc_shared_root() {
   printf '%s/claude-skills/store/%s' "$GCROOTS_DIR" "${1##*/}"
+}
+
+# fake_legacy_shared_gc_record <name> <store-path> [<target-dir>]  —
+# write the shared root, anchor, target record and skill record under
+# the previous claude-skills/ layout.
+fake_legacy_shared_gc_record() {
+  local name=$1 sp=$2 dir=${3:-$CUSTOM_TARGET} root rec target_rec
+  root=$(legacy_gc_shared_root "$sp")
+  rec=$(legacy_gc_record "$name" "$dir")
+  target_rec="${rec%/*}/.target"
+  mkdir -p "${root%/*}" "${rec%/*}" "$GCROOTS_DIR/claude-skills/tmp"
+  ln -sfn "$sp" "$root"
+  [ -f "$root.refs" ] || printf '%s\n' "$sp" >"$root.refs"
+  ln -f "$root.refs" "$rec"
+  ln -sfn "$(realpath -m -- "$dir")" "$target_rec"
 }
 
 # gc_record_store_path <name> [<target-dir>]  ->  the store path the
@@ -101,8 +129,8 @@ fake_gc_record() {
 # hold_gc_lock  —  take the GC-root layout's lock from the test, as another
 # run would, until release_gc_lock. Needs flock(1) on PATH.
 hold_gc_lock() {
-  mkdir -p "$GCROOTS_DIR/claude-skills"
-  exec {GC_LOCK_FD}>>"$GCROOTS_DIR/claude-skills/lock"
+  mkdir -p "$GCROOTS_DIR/agent-skills"
+  exec {GC_LOCK_FD}>>"$GCROOTS_DIR/agent-skills/lock"
   flock -x "$GC_LOCK_FD"
 }
 
@@ -129,11 +157,11 @@ gc_root_tag() {
 
 # gc_root_record [<target-dir>]  ->  the record an install into
 # <target-dir> (default: $CUSTOM_TARGET) leaves of its own dir:
-# $GCROOTS_DIR/claude-skills/targets/<tag>/.target, a link to the
+# $GCROOTS_DIR/agent-skills/targets/<tag>/.target, a link to the
 # resolved dir.
 gc_root_record() {
   local dir=${1:-$CUSTOM_TARGET}
-  printf '%s/claude-skills/targets/%s/.target' "$GCROOTS_DIR" "$(gc_root_tag "$dir")"
+  printf '%s/agent-skills/targets/%s/.target' "$GCROOTS_DIR" "$(gc_root_tag "$dir")"
 }
 
 # flat_gc_root <name> [<target-dir>]  ->  the flat per-target root an
@@ -157,13 +185,13 @@ flat_gc_root_record() {
 # target's record uses.
 flatten_gc_roots() {
   local dir=${1:-$CUSTOM_TARGET} records rec anchor
-  records=$GCROOTS_DIR/claude-skills/targets/$(gc_root_tag "$dir")
+  records=$GCROOTS_DIR/agent-skills/targets/$(gc_root_tag "$dir")
   for rec in "$records"/*; do
     ln -sfn "$(cat "$rec")" "$(flat_gc_root "${rec##*/}" "$dir")"
   done
   ln -sfn "$(realpath -m -- "$dir")" "$(flat_gc_root_record "$dir")"
   rm -r "$records"
-  for anchor in "$GCROOTS_DIR"/claude-skills/store/*.refs; do
+  for anchor in "$GCROOTS_DIR"/agent-skills/store/*.refs; do
     if [ "$(stat -c %h "$anchor")" -eq 1 ]; then
       rm "$anchor" "${anchor%.refs}"
     fi

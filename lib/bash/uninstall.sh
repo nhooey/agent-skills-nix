@@ -15,15 +15,17 @@ Optional:
 
 Removes the install-side artifacts for each named skill:
   - <target>/<name>                  (symlink into the Nix store)
-  - <gcroots>/claude-skills/targets/<target-hash>/<name>
+  - <gcroots>/agent-skills/targets/<target-hash>/<name>
                                      (this target's GC-root record;
                                      other targets' records and a
                                      legacy claude-skill-<name> root stay)
-  - <gcroots>/claude-skills/targets/<target-hash>/<name>.previous
+  - <gcroots>/agent-skills/targets/<target-hash>/<name>.previous
                                      (the record of the build before it)
-  - <gcroots>/claude-skills/store/<store-path-name>
+  - <gcroots>/agent-skills/store/<store-path-name>
                                      (each shared root no other
                                      target's record uses)
+  - <gcroots>/claude-skills/targets/<target-hash>/<name> and .previous
+                                     (this target's legacy shared records)
   - <gcroots>/claude-skill-<target-hash>-<name> and its .previous
                                      (this target's flat roots)
   - the entry in <target>/$LOCK_FILE

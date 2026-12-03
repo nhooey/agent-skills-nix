@@ -9,7 +9,7 @@ setup() {
 @test "reconcile installs declared set, sweeps stray, spares unmanaged" {
   # Stray managed entry: reuse alpha's content (sentinel genuinely
   # matches our managedBy URL) under a name not in the declared set.
-  ln -sfn "$ALPHA_PKG/share/claude-skills/alpha" "$CUSTOM_TARGET/stale"
+  ln -sfn "$ALPHA_PKG/share/agent-skills/alpha" "$CUSTOM_TARGET/stale"
   fake_gc_record stale "$ALPHA_PKG"
 
   mkdir -p "$CUSTOM_TARGET/manual-skill"

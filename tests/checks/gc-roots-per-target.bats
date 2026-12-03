@@ -291,11 +291,11 @@ anchor_links() {
   assert_success
   local legacy="$GCROOTS_DIR/claude-skill-alpha" store_path
   store_path=$(gc_record_store_path alpha "$TARGET_A")
-  rm -r "$GCROOTS_DIR/claude-skills"
+  rm -r "$GCROOTS_DIR/agent-skills"
   ln -s "$store_path" "$legacy"
 
   # Ownership still recognizes a broken link through the legacy root.
-  ln -s /nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-gone/share/claude-skills/beta "$TARGET_A/beta"
+  ln -s /nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-gone/share/agent-skills/beta "$TARGET_A/beta"
   ln -s /nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-gone "$GCROOTS_DIR/claude-skill-beta"
 
   # Installing into another target, then uninstalling there, never touches
@@ -385,7 +385,7 @@ anchor_links() {
   local flat_a
   flat_a=$(flat_gc_root alpha "$TARGET_A")
   # A broken entry whose only root is the target's flat root is still ours.
-  ln -s /nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-gone/share/claude-skills/beta "$TARGET_A/beta"
+  ln -s /nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-gone/share/agent-skills/beta "$TARGET_A/beta"
   ln -s /nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-gone "$(flat_gc_root beta "$TARGET_A")"
 
   app_in "$REAP_ALL_APP" "$TARGET_B"
@@ -602,7 +602,7 @@ anchor_links() {
     assert_gc_rooted alpha "$BATS_TEST_TMPDIR/parallel-$i"
   done
   assert_equal "$(anchor_links "$alpha_sp")" 7
-  assert_equal "$(find "$GCROOTS_DIR/claude-skills/tmp" -mindepth 1 | wc -l)" 0
+  assert_equal "$(find "$GCROOTS_DIR/agent-skills/tmp" -mindepth 1 | wc -l)" 0
 }
 
 @test "an uninstall waits for the lock before it removes a record" {
@@ -666,4 +666,46 @@ anchor_links() {
   assert [ -L "$TARGET_A/alpha" ]
   refute [ -e "$(gc_record alpha "$TARGET_A")" ]
   refute [ -e "$(gc_root_record "$TARGET_A")" ]
+}
+
+@test "new GC roots land under agent-skills/ and never create claude-skills/" {
+  app_in "$INSTALL_ALL_APP" "$TARGET_A" alpha
+  assert_success
+  assert [ -d "$GCROOTS_DIR/agent-skills" ]
+  assert_gc_rooted alpha "$TARGET_A"
+  refute [ -e "$GCROOTS_DIR/claude-skills" ]
+}
+
+@test "install migrates legacy claude-skills/ records into agent-skills/ and removes empty legacy dir" {
+  app_in "$INSTALL_ALL_APP" "$TARGET_A" alpha beta
+  assert_success
+  local alpha_sp beta_sp
+  alpha_sp=$(gc_record_store_path alpha "$TARGET_A")
+  beta_sp=$(gc_record_store_path beta "$TARGET_A")
+  rm -r "$GCROOTS_DIR/agent-skills"
+  fake_legacy_shared_gc_record alpha "$alpha_sp" "$TARGET_A"
+  fake_legacy_shared_gc_record alpha.previous "$beta_sp" "$TARGET_A"
+
+  app_in "$INSTALL_ALL_APP" "$TARGET_A" alpha
+  assert_success
+  assert_gc_rooted alpha "$TARGET_A"
+  assert_equal "$(gc_record_store_path alpha.previous "$TARGET_A")" "$beta_sp"
+  refute [ -e "$GCROOTS_DIR/claude-skills" ]
+}
+
+@test "reap cleans stale legacy claude-skills/ GC roots and removes empty legacy dir" {
+  app_in "$INSTALL_ALL_APP" "$TARGET_A" alpha
+  assert_success
+  local alpha_sp
+  alpha_sp=$(gc_record_store_path alpha "$TARGET_A")
+  mkdir -p "$TARGET_B"
+  fake_legacy_shared_gc_record alpha "$alpha_sp" "$TARGET_B"
+  rm -r "$TARGET_B"
+
+  app_in "$REAP_ALL_APP" "$TARGET_A"
+  assert_success
+  assert_output --partial "reaped GC root (install target gone): $(legacy_gc_record alpha "$TARGET_B")"
+  assert_output --partial "reaped GC root (no record left): $(legacy_gc_shared_root "$alpha_sp")"
+  refute [ -e "$GCROOTS_DIR/claude-skills" ]
+  assert_gc_rooted alpha "$TARGET_A"
 }

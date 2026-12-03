@@ -62,7 +62,7 @@ lock_init_if_absent() {
 # agent-skills-nix rev) so callers don't need to special-case it.
 lock_read_sentinel() {
   local store_path="$1" skill_name="$2" sentinel
-  if sentinel=$(find_sentinel_file "${store_path}/${SKILLS_SHARE_SUBDIR}/${skill_name}"); then
+  if sentinel=$(find_sentinel_file "$(skill_subpath_for "$store_path" "$skill_name")"); then
     cat "$sentinel"
   else
     printf '%s' '{}'

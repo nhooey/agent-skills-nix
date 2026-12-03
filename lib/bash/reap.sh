@@ -17,10 +17,11 @@ Removes managed entries (managedBy=$upstream_url) whose symlink
 targets have been garbage-collected, orphan GC roots whose store-path
 targets no longer exist with the records of them, every record and
 flat root of an install target whose dir is gone, this target's
-previous-build records (<gcroots>/claude-skills/targets/<target-hash>/
+previous-build records (<gcroots>/agent-skills/targets/<target-hash>/
 <name>.previous) and any previous-build flat root whose current one is
-gone, every shared root (<gcroots>/claude-skills/store/<store-path-name>)
-no record uses any more, and legacy claude-skill-<name> GC roots whose
+gone, every shared root (<gcroots>/agent-skills/store/<store-path-name>)
+no record uses any more, stale records under the legacy claude-skills/
+dir, and legacy claude-skill-<name> GC roots whose
 store path a target's current record or flat root also protects. A
 previous-build record beside its current record stays.
 EOF
