@@ -30,10 +30,12 @@ die() {
   exit 1
 }
 
-# real_agy — the first `agy` on PATH whose resolved path isn't this
-# program's own.
+# real_agy — the next `agy` on PATH after this program, so an earlier
+# wrapper that exec'd us is never re-entered. Falls back to the first
+# non-self `agy` on PATH when this program itself isn't on PATH (e.g.
+# invoked directly by store path).
 real_agy() {
-  local self dir candidate
+  local self dir candidate seen_self=0 fallback=""
   local -a dirs
   self=$(realpath "${BASH_SOURCE[0]}")
   IFS=: read -r -a dirs <<<"$PATH"
@@ -41,10 +43,20 @@ real_agy() {
     [ -n "$dir" ] || continue
     candidate="$dir/agy"
     [ -x "$candidate" ] && [ ! -d "$candidate" ] || continue
-    [ "$(realpath "$candidate")" = "$self" ] && continue
-    printf '%s\n' "$candidate"
-    return 0
+    if [ "$(realpath "$candidate")" = "$self" ]; then
+      seen_self=1
+      continue
+    fi
+    if [ "$seen_self" = 1 ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+    [ -z "$fallback" ] && fallback="$candidate"
   done
+  if [ "$seen_self" = 0 ] && [ -n "$fallback" ]; then
+    printf '%s\n' "$fallback"
+    return 0
+  fi
   return 1
 }
 
