@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Inputs: SKILL_ROOT — install root of a build with
 #           scriptInputs = pkgs: [ pkgs.hello ]
-#         ALL_SKILLS_ROOT — share/claude-skills of a mkAllSkillsFlake
+#         ALL_SKILLS_ROOT — share/agent-skills of a mkAllSkillsFlake
 #           build with scriptInputs.beta = pkgs: [ pkgs.hello ]
 setup() { source "$BATS_HELPERS"; }
 

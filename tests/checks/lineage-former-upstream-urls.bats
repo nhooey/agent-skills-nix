@@ -31,11 +31,11 @@ setup() {
 
   # Stray installed under the former URL (no lock entry) — must be swept.
   ln --symbolic --force --no-dereference \
-    "$FORMER_ALPHA_PKG/share/claude-skills/alpha" "$CUSTOM_TARGET/former-stray"
+    "$FORMER_ALPHA_PKG/share/agent-skills/alpha" "$CUSTOM_TARGET/former-stray"
 
   # Entry installed under a third unrelated lineage — must be left alone.
   ln --symbolic --force --no-dereference \
-    "$OTHER_GAMMA_PKG/share/claude-skills/gamma" "$CUSTOM_TARGET/other-skill"
+    "$OTHER_GAMMA_PKG/share/agent-skills/gamma" "$CUSTOM_TARGET/other-skill"
 
   run "$NEW_RECONCILE_APP" "${scope_args[@]}"
   assert_success
@@ -67,7 +67,7 @@ setup() {
   assert_success
 
   ln --symbolic --force --no-dereference \
-    "$OTHER_GAMMA_PKG/share/claude-skills/gamma" "$CUSTOM_TARGET/other-skill"
+    "$OTHER_GAMMA_PKG/share/agent-skills/gamma" "$CUSTOM_TARGET/other-skill"
 
   run "$NEW_PURGE_APP" "${scope_args[@]}" --yes
   assert_success
@@ -85,7 +85,7 @@ setup() {
   assert_success
 
   ln --symbolic --force --no-dereference \
-    "$OTHER_GAMMA_PKG/share/claude-skills/gamma" "$CUSTOM_TARGET/other-skill"
+    "$OTHER_GAMMA_PKG/share/agent-skills/gamma" "$CUSTOM_TARGET/other-skill"
 
   run "$NEW_UNINSTALL_APP" "${scope_args[@]}" alpha
   assert_success

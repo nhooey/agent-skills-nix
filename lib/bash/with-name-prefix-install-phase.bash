@@ -5,15 +5,22 @@
 # it after `pkgs.replaceVars` fills each placeholder below with a value
 # escaped by `lib.escapeShellArg`:
 #
-#   srcDir                  the input skill's installed directory
+#   srcRoot                 the input skill's store path
+#   oldName                 the input skill's name
 #   newName                 the prefixed name
 #   normalizeFrontmatterAwk lib/normalize-frontmatter.nix, as a file
 #   contentHashBash         ./content-hash.bash, as a file
 runHook preInstall
-srcDir=@srcDir@
+src_root=@srcRoot@
+old_name=@oldName@
 new_name=@newName@
 normalize_frontmatter_awk=@normalizeFrontmatterAwk@
-dstDir=$out/share/claude-skills/$new_name
+if [ -d "$src_root/share/agent-skills/$old_name" ]; then
+  srcDir="$src_root/share/agent-skills/$old_name"
+else
+  srcDir="$src_root/share/claude-skills/$old_name"
+fi
+dstDir=$out/share/agent-skills/$new_name
 mkdir -p "$dstDir"
 cp -rL --no-preserve=mode,ownership "$srcDir/." "$dstDir/"
 chmod -R u+w "$dstDir"

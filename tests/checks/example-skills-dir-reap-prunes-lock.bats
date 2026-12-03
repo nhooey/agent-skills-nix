@@ -15,7 +15,7 @@ setup() {
     > "$CUSTOM_TARGET/.agent-skills-nix-lock.json"
 
   local bogus=/nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-bogus
-  ln -sfn "$bogus/share/claude-skills/foo" "$CUSTOM_TARGET/foo"
+  ln -sfn "$bogus/share/agent-skills/foo" "$CUSTOM_TARGET/foo"
   ln -sfn "$bogus" "$GCROOTS_DIR/claude-skill-foo"
 
   run "$REAP_ALL_APP" "${scope_args[@]}"

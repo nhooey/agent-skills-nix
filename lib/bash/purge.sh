@@ -18,8 +18,8 @@ Optional:
 Removes EVERY skill this $TOOL_NAME lineage (managedBy=$upstream_url)
 installed under the target dir — live or broken — regardless of which
 hook/appName installed it, with this target's current and
-previous-build GC-root records (claude-skills/targets/<target-hash>/
-<name> and its .previous) and flat roots, and prunes orphan GC roots
+previous-build GC-root records (agent-skills/targets/<target-hash>/
+<name> and its .previous), legacy claude-skills/ records, and flat roots, and prunes orphan GC roots
 (store path gone), every record and flat root of an install target
 whose dir is gone, previous-build records and roots whose current one
 is gone, every shared root no record uses any more, and legacy

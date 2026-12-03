@@ -39,7 +39,7 @@ drop_shared_root() {
 
   check_in "$CUSTOM_TARGET"
   assert_failure 1
-  assert_output --regexp "^unrooted: $CUSTOM_TARGET/alpha -> /nix/store/[^/]+: no GC root; expected claude-skills/targets/[0-9a-f]{12}/alpha$"
+  assert_output --regexp "^unrooted: $CUSTOM_TARGET/alpha -> /nix/store/[^/]+: no GC root; expected agent-skills/targets/[0-9a-f]{12}/alpha$"
 }
 
 @test "a link rooted only through another target's record is reported as wrongly rooted" {
@@ -54,7 +54,7 @@ drop_shared_root() {
   check_in "$CUSTOM_TARGET"
   assert_failure 1
   assert_output --partial "wrongly rooted: $CUSTOM_TARGET/alpha -> /nix/store/"
-  assert_output --partial "rooted by claude-skills/store/${sp##*/}, not claude-skills/targets/$(gc_root_tag "$CUSTOM_TARGET")/alpha"
+  assert_output --partial "rooted by agent-skills/store/${sp##*/}, not agent-skills/targets/$(gc_root_tag "$CUSTOM_TARGET")/alpha"
 
   check_in "$TARGET_B"
   assert_success
@@ -71,7 +71,7 @@ drop_shared_root() {
 
   check_in "$CUSTOM_TARGET"
   assert_failure 1
-  assert_output --partial "rooted by claude-skill-alpha, not claude-skills/targets/$(gc_root_tag "$CUSTOM_TARGET")/alpha"
+  assert_output --partial "rooted by claude-skill-alpha, not agent-skills/targets/$(gc_root_tag "$CUSTOM_TARGET")/alpha"
 }
 
 @test "the target's own flat root counts until it moves into a record" {
@@ -88,6 +88,19 @@ drop_shared_root() {
   run "$INSTALL_ALL_APP" "${scope_args[@]}" alpha
   assert_success
   ln -s "$(readlink "$CUSTOM_TARGET/alpha")" "$CUSTOM_TARGET/someone-elses"
+
+  check_in "$CUSTOM_TARGET"
+  assert_success
+  assert_output ''
+}
+
+@test "a legacy claude-skills/ record counts until migrated" {
+  run "$INSTALL_ALL_APP" "${scope_args[@]}" alpha
+  assert_success
+  local sp
+  sp=$(gc_record_store_path alpha)
+  drop_shared_root alpha
+  fake_legacy_shared_gc_record alpha "$sp" "$CUSTOM_TARGET"
 
   check_in "$CUSTOM_TARGET"
   assert_success

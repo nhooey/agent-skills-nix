@@ -11,7 +11,7 @@ setup() {
   # path + this target's GC-root record for it (the naming-convention
   # fallback).
   local bogus=/nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-bogus
-  ln -sfn "$bogus/share/claude-skills/foo" "$CUSTOM_TARGET/foo"
+  ln -sfn "$bogus/share/agent-skills/foo" "$CUSTOM_TARGET/foo"
   fake_gc_record foo "$bogus"
 
   # Unmanaged entry — must NOT be touched.

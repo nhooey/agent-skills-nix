@@ -27,7 +27,7 @@ Optional:
   --gcroots-dir=<path>          Override per-user GC-roots dir
                                 (default: /nix/var/nix/gcroots/per-user/\$USER)
   --profile                     Install via \`nix profile install\` and
-                                symlink to ~/.nix-profile/share/claude-skills/
+                                symlink to ~/.nix-profile/share/agent-skills/
                                 instead of the default direct-symlink mode.
   -h, --help                    Show this help and exit.
 
@@ -38,18 +38,19 @@ Positional <skill-name>...:
 Default (symlink mode):
   For each skill, creates a symlink at <target>/<skill> pointing to its
   content under the Nix store, and records it for this target dir
-  (<gcroots>/claude-skills/targets/<target-hash>/<skill>) against the
+  (<gcroots>/agent-skills/targets/<target-hash>/<skill>) against the
   store path's per-user GC root, shared by every target that installs
-  the same build (<gcroots>/claude-skills/store/<store-path-name>), so
+  the same build (<gcroots>/agent-skills/store/<store-path-name>), so
   the store path is protected from \`nix-store --gc\`. When that replaces
   an older build still in the store, the older build moves to the
   previous-build record (<skill>.previous), and the build before it
-  loses its root once no other target records it. The target's flat
-  roots (<gcroots>/claude-skill-<target-hash>-<skill>) move into records.
+  loses its root once no other target records it. The target's legacy
+  records (<gcroots>/claude-skills/) and flat roots
+  (<gcroots>/claude-skill-<target-hash>-<skill>) move into records.
 
 --profile:
   Installs each skill into your Nix profile (\`nix profile install\`),
-  then symlinks <target>/<skill> into ~/.nix-profile/share/claude-skills/.
+  then symlinks <target>/<skill> into ~/.nix-profile/share/agent-skills/.
   Skills then appear in \`nix profile list\` and support
   \`nix profile upgrade\` / rollback.
 
@@ -139,7 +140,7 @@ profile)
     if ! nix profile install "$store_path" 2>/dev/null; then
       printf 'Note: %s already in profile; use %s to bump it\n' "$skill_name" "'nix profile upgrade'" >&2
     fi
-    profile_subpath="${HOME}/.nix-profile/${SKILLS_SHARE_SUBDIR}/${skill_name}"
+    profile_subpath=$(skill_subpath_for "${HOME}/.nix-profile" "$skill_name")
     rm -f "$target"
     ln -sfn "$profile_subpath" "$target"
     printf 'installed (profile): %s -> %s\n' "$target" "$profile_subpath"

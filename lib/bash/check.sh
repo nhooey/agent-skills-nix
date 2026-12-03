@@ -61,12 +61,19 @@ if [ -d "$gcroots_dir" ]; then
   done < <(find "$gcroots_dir" -mindepth 1 -maxdepth 1 -type l -name "$GC_ROOT_PREFIX*" -printf '%f\t%l\n')
 fi
 # The shared roots, by store path; each protects whichever targets'
-# records hold it.
-declare -A shared_root=() # store path -> its shared root, relative to gcroots_dir
+# records hold it. Also read the previous claude-skills/ layout so targets
+# not yet migrated still count as rooted.
+declare -A shared_root=()        # store path -> its shared root, relative to gcroots_dir
+declare -A legacy_shared_root=() # store path -> its legacy shared root, relative to gcroots_dir
 if [ -d "$gc_store_dir" ]; then
   while IFS=$'\t' read -r root_name root_target; do
     shared_root[$root_target]=$GC_SHARED_SUBDIR/store/$root_name
   done < <(find "$gc_store_dir" -mindepth 1 -maxdepth 1 -type l -printf '%f\t%l\n')
+fi
+if [ -d "$legacy_gc_store_dir" ]; then
+  while IFS=$'\t' read -r root_name root_target; do
+    legacy_shared_root[$root_target]=$LEGACY_GC_SHARED_SUBDIR/store/$root_name
+  done < <(find "$legacy_gc_store_dir" -mindepth 1 -maxdepth 1 -type l -printf '%f\t%l\n')
 fi
 
 # The entries agent-skills-nix installed here, from the lock.
@@ -89,12 +96,20 @@ for name in "${installed[@]}"; do
     [ "$record" -ef "$gcroots_dir/${shared_root[$sp]}$GC_ANCHOR_SUFFIX" ]; then
     continue
   fi
+  legacy_record=$(legacy_gc_record_path "$name")
+  if [ -n "${legacy_shared_root[$sp]:-}" ] &&
+    [ "$legacy_record" -ef "$gcroots_dir/${legacy_shared_root[$sp]}$GC_ANCHOR_SUFFIX" ]; then
+    continue
+  fi
   flat=$(flat_gc_root_path "$name")
   [ "${root_store[${flat##*/}]:-}" = "$sp" ] && continue
 
   problems=$((problems + 1))
   expected=${record#"$gcroots_dir"/}
   by=${rooted_by[$sp]:-}
+  if [ -n "${legacy_shared_root[$sp]:-}" ]; then
+    by="${legacy_shared_root[$sp]}${by:+ $by}"
+  fi
   if [ -n "${shared_root[$sp]:-}" ]; then
     by="${shared_root[$sp]}${by:+ $by}"
   fi

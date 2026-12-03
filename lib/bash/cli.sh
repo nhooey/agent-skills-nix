@@ -124,12 +124,15 @@ cmd_apply() {
 }
 
 # skills_in_output <store-path> — the skill names a built output provides:
-# each <out>/share/claude-skills/<name>/ holding a SKILL.md.
+# each <out>/share/agent-skills/<name>/ (or legacy share/claude-skills/<name>/)
+# holding a SKILL.md.
 skills_in_output() {
-  local out=$1 dir
-  for dir in "$out/$SKILLS_SHARE_SUBDIR"/*/; do
-    [ -f "$dir/SKILL.md" ] && basename "$dir"
-  done
+  local out=$1 subdir dir
+  for subdir in "$SKILLS_SHARE_SUBDIR" "$LEGACY_SKILLS_SHARE_SUBDIR"; do
+    for dir in "$out/$subdir"/*/; do
+      [ -f "$dir/SKILL.md" ] && basename "$dir"
+    done
+  done | LC_ALL=C sort -u
   return 0
 }
 
@@ -243,7 +246,7 @@ sync_project_run() {
       done <<<"$names"
     done <<<"$outs"
     if [ "$count" = 0 ]; then
-      printf '%s: %s provides no skills (no share/claude-skills/<name>/SKILL.md)\n' "$TOOL_NAME" "$inst" >&2
+      printf '%s: %s provides no skills (no %s/<name>/SKILL.md)\n' "$TOOL_NAME" "$inst" "$SKILLS_SHARE_SUBDIR" >&2
       return 1
     fi
   done < <(jq -r '.effective.skills[]' <<<"$resolved")

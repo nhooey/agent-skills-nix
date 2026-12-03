@@ -135,7 +135,7 @@ assert_layout() {
   run "$INSTALL_ALL_APP" --scope=custom --root="$proj/.claude/skills" --gcroots-dir="$GCROOTS_DIR"
   assert_success
   # Plus a stray link recognized only by its sentinel (no lock entry).
-  ln -s "$ALPHA_PKG/share/claude-skills/alpha" "$proj/.claude/skills/old-alpha"
+  ln -s "$ALPHA_PKG/share/agent-skills/alpha" "$proj/.claude/skills/old-alpha"
   refute [ -L "$proj/.claude/skills" ]
 
   run_in_dir "$proj" "$RECONCILE_ALL_APP" --scope=project --gcroots-dir="$GCROOTS_DIR"

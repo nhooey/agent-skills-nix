@@ -10,7 +10,7 @@
 #
 #   • is `nix run`/`nix build`-runnable like any other package, so
 #     `nix run github:owner/repo#agent-skills-foo-all` still yields an
-#     on-disk tree under `share/claude-skills/<each-skill>/`, and
+#     on-disk tree under `share/agent-skills/<each-skill>/`, and
 #
 #   • carries `passthru.isFlakeSkillsEnv = true` and
 #     `passthru.flakeSkillsEnv = [{ name; drv; }]` so the

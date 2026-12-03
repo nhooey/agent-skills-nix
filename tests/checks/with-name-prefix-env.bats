@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Inputs:
-#   WRAPPED_ENV_ROOT — `$out/share/claude-skills` of the wrapped env.
+#   WRAPPED_ENV_ROOT — `$out/share/agent-skills` of the wrapped env.
 #                      Members are the prefixed per-skill dirs.
 setup() { source "$BATS_HELPERS"; }
 

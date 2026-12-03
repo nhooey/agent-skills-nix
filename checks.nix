@@ -327,7 +327,7 @@ in
   example-skill-layout = mkBatsCheck {
     name = "example-skill-layout";
     extraInputs = [ pkgs.jq ];
-    env.SKILL_ROOT = "${skill}/share/claude-skills/example-skill";
+    env.SKILL_ROOT = "${skill}/share/agent-skills/example-skill";
   };
 
   # Install obeys CLAUDE_SKILLS_DIR; creates a symlink and a GC root
@@ -374,7 +374,7 @@ in
 
   # Positive: `extraFiles = [ "*.md" "*.sh" "*.dot" ]` against a source
   # with `visual-companion.md`, `helper.sh`, `graph.dot` at its root
-  # ships all three at `$out/share/claude-skills/<name>/<basename>`.
+  # ships all three at `$out/share/agent-skills/<name>/<basename>`.
   # The awk-normalized SKILL.md must NOT be clobbered (the `*.md` glob
   # matches SKILL.md too, but the installPhase orders extraFiles before
   # the awk pass so the normalized version wins).
@@ -382,7 +382,7 @@ in
     name = "example-skill-extra-files-ships";
     env.SKILL_ROOT = "${
       fixtureExtraFiles.packages.${system}.default
-    }/share/claude-skills/example-skill-extra-files";
+    }/share/agent-skills/example-skill-extra-files";
   };
 
   # Negative: same source, no `extraFiles` — the loose top-level files
@@ -392,7 +392,7 @@ in
     name = "example-skill-extra-files-off-drops";
     env.SKILL_ROOT = "${
       fixtureExtraFilesOff.packages.${system}.default
-    }/share/claude-skills/example-skill-extra-files";
+    }/share/agent-skills/example-skill-extra-files";
   };
 
   # Glob with no matches: build succeeds and produces an install with
@@ -403,7 +403,7 @@ in
     name = "example-skill-extra-files-no-match";
     env.SKILL_ROOT = "${
       fixtureExtraFilesNoMatch.packages.${system}.default
-    }/share/claude-skills/example-skill-extra-files";
+    }/share/agent-skills/example-skill-extra-files";
   };
 
   # `extraFiles = [ "*" ]` against a source with a top-level
@@ -413,7 +413,7 @@ in
     name = "example-skill-extra-files-dir-skip";
     env.SKILL_ROOT = "${
       fixtureExtraFilesDirSkip.packages.${system}.default
-    }/share/claude-skills/example-skill-extra-files";
+    }/share/agent-skills/example-skill-extra-files";
   };
 
   # `scriptInputs` wraps each executable in `scripts/` so it runs with
@@ -424,8 +424,8 @@ in
     env = {
       SKILL_ROOT = "${
         fixtureScriptInputs.packages.${system}.default
-      }/share/claude-skills/example-skill-script-inputs";
-      ALL_SKILLS_ROOT = "${fixtureAllScriptInputs.packages.${system}.default}/share/claude-skills";
+      }/share/agent-skills/example-skill-script-inputs";
+      ALL_SKILLS_ROOT = "${fixtureAllScriptInputs.packages.${system}.default}/share/agent-skills";
     };
   };
 
@@ -440,7 +440,7 @@ in
   example-skill-rename-normalizes-frontmatter = mkBatsCheck {
     name = "example-skill-rename-normalizes-frontmatter";
     extraInputs = [ pkgs.jq ];
-    env.RENAME_SKILL_ROOT = "${renamedSkill}/share/claude-skills/example-skill-renamed";
+    env.RENAME_SKILL_ROOT = "${renamedSkill}/share/agent-skills/example-skill-renamed";
   };
 
   # mkAllSkillsFlake's renameFn formula: alpha is discovered and
@@ -492,7 +492,7 @@ in
   # alpha and beta SKILL.md files; non-skills are filtered out.
   example-skills-dir-aggregate-builds = mkBatsCheck {
     name = "example-skills-dir-aggregate-builds";
-    env.ALL_SKILLS_ROOT = "${allSkills}/share/claude-skills";
+    env.ALL_SKILLS_ROOT = "${allSkills}/share/agent-skills";
   };
 
   # Per-skill packages exposed as packages.<system>.<name>.
@@ -588,7 +588,7 @@ in
     env = {
       CLI = cliApp;
       # A JSON file in the store: alpha's sentinel.
-      STORE_FILE = "${alphaPkg}/share/claude-skills/alpha/.agent-skills-nix-managed.json";
+      STORE_FILE = "${alphaPkg}/share/agent-skills/alpha/.agent-skills-nix-managed.json";
     };
   };
 
@@ -1059,7 +1059,7 @@ in
   with-name-prefix-single = mkBatsCheck {
     name = "with-name-prefix-single";
     extraInputs = [ pkgs.jq ];
-    env.WRAPPED_SKILL_ROOT = "${wrappedSingle}/share/claude-skills/${wrappedSingleName}";
+    env.WRAPPED_SKILL_ROOT = "${wrappedSingle}/share/agent-skills/${wrappedSingleName}";
   };
 
   # Wrapping a skills env: every member dir is prefix-renamed, frontmatter
@@ -1067,7 +1067,7 @@ in
   with-name-prefix-env = mkBatsCheck {
     name = "with-name-prefix-env";
     extraInputs = [ pkgs.jq ];
-    env.WRAPPED_ENV_ROOT = "${wrappedEnv}/share/claude-skills";
+    env.WRAPPED_ENV_ROOT = "${wrappedEnv}/share/agent-skills";
   };
 
   # The wrapped env carries `isFlakeSkillsEnv = true` and a

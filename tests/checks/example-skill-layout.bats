@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Inputs: SKILL_ROOT — the example-skill output under share/claude-skills.
+# Inputs: SKILL_ROOT — the example-skill output under share/agent-skills.
 setup() { source "$BATS_HELPERS"; }
 
 @test "required files present, plumbing/hidden absent" {

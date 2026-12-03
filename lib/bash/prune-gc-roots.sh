@@ -89,9 +89,10 @@ plural() {
 #    install writes during the search isn't judged against a search that
 #    began before its target existed. Every entry is named by its path
 #    relative to the GC-roots dir: a flat link's name, or
-#    claude-skills/targets/<tag>/<name> for a record.
+#    agent-skills/targets/<tag>/<name> (or legacy claude-skills/targets/...)
+#    for a record.
 declare -a names=()
-declare -A link_of=() mtime_of=() tag_of=() rec_name_of=() ino_of=() tag_mtime=() tag_stamp=()
+declare -A link_of=() mtime_of=() layout_of=() tag_of=() rec_name_of=() ino_of=() tag_mtime=() tag_stamp=()
 while IFS=$'\t' read -r name mtime link; do
   names+=("$name")
   link_of[$name]=$link
@@ -100,22 +101,25 @@ done < <(find "$gcroots_dir" -mindepth 1 -maxdepth 1 -type l -name "${GC_ROOT_PR
 # A record's own times are its build's anchor's, shared by every target,
 # so a record's age is its target's records dir's: the time a record in it
 # last came or went.
-targets_rel=$GC_SHARED_SUBDIR/targets
-if [ -d "$gc_targets_dir" ]; then
-  while IFS=$'\t' read -r rel type mtime ino link; do
-    if [ "$type" = d ]; then
-      tag_mtime[$rel]=${mtime%.*}
-      tag_stamp[$rel]=$mtime
-      continue
-    fi
-    name=$targets_rel/$rel
-    names+=("$name")
-    tag_of[$name]=${rel%%/*}
-    rec_name_of[$name]=${rel#*/}
-    ino_of[$name]=$ino
-    link_of[$name]=$link
-  done < <(find "$gc_targets_dir" -mindepth 1 -maxdepth 2 -printf '%P\t%y\t%T@\t%i\t%l\n' | sort)
-fi
+for layout in "$GC_SHARED_SUBDIR" "$LEGACY_GC_SHARED_SUBDIR"; do
+  targets_rel=$layout/targets
+  if [ -d "$gcroots_dir/$targets_rel" ]; then
+    while IFS=$'\t' read -r rel type mtime ino link; do
+      if [ "$type" = d ]; then
+        tag_mtime["$layout/$rel"]=${mtime%.*}
+        tag_stamp["$layout/$rel"]=$mtime
+        continue
+      fi
+      name=$targets_rel/$rel
+      names+=("$name")
+      layout_of[$name]=$layout
+      tag_of[$name]=${rel%%/*}
+      rec_name_of[$name]=${rel#*/}
+      ino_of[$name]=$ino
+      link_of[$name]=$link
+    done < <(find "$gcroots_dir/$targets_rel" -mindepth 1 -maxdepth 2 -printf '%P\t%y\t%T@\t%i\t%l\n' | sort)
+  fi
+done
 
 # 2. Find the install targets: tag -> resolved dir.
 declare -A target_of=()
@@ -189,7 +193,7 @@ current_of() {
 # young <name> <cutoff> -> 0 if the entry changed after <cutoff>.
 young() {
   if [ -n "${tag_of[$1]+x}" ]; then
-    [ "${tag_mtime[${tag_of[$1]}]:-0}" -gt "$2" ]
+    [ "${tag_mtime["${layout_of[$1]}/${tag_of[$1]}"]:-0}" -gt "$2" ]
   else
     [ "${mtime_of[$1]}" -gt "$2" ]
   fi
@@ -242,7 +246,10 @@ done
 # dir made again at the same path.
 refresh_target() {
   local rec link
-  for rec in "$gc_targets_dir/$1/$GC_TARGET_RECORD" "$gcroots_dir/$GC_ROOT_PREFIX$1$GC_ROOT_RECORD_SUFFIX"; do
+  for rec in \
+    "$gc_targets_dir/$1/$GC_TARGET_RECORD" \
+    "$legacy_gc_targets_dir/$1/$GC_TARGET_RECORD" \
+    "$gcroots_dir/$GC_ROOT_PREFIX$1$GC_ROOT_RECORD_SUFFIX"; do
     link=$(readlink "$rec" 2>/dev/null) || continue
     if [ -d "$link" ]; then
       target_of[$1]=$link
@@ -286,29 +293,39 @@ still_removable() {
 #    the skill's link or the current record is back. Without the lock,
 #    leave the shared layout alone.
 kept_changed=0 kept_unlocked=0
+declare -A locked_of=()
 if [ "$delete" = 1 ]; then
-  locked=0
   if [ -d "$gc_shared_dir" ]; then
     if gc_roots_lock; then
-      locked=1
+      locked_of[$GC_SHARED_SUBDIR]=1
     else
       printf '%s: could not lock %s; leaving its records.\n' "$app_name" "$gc_shared_dir" >&2
     fi
   fi
-  declare -A tag_stamp_now=()
-  if [ "$locked" = 1 ]; then
-    while IFS=$'\t' read -r tag mtime; do
-      tag_stamp_now[$tag]=$mtime
-    done < <(find "$gc_targets_dir" -mindepth 1 -maxdepth 1 -type d -printf '%f\t%T@\n')
+  if [ -d "$legacy_gc_shared_dir" ]; then
+    if legacy_gc_roots_lock; then
+      locked_of[$LEGACY_GC_SHARED_SUBDIR]=1
+    else
+      printf '%s: could not lock %s; leaving its records.\n' "$app_name" "$legacy_gc_shared_dir" >&2
+    fi
   fi
+  declare -A tag_stamp_now=()
+  for layout in "$GC_SHARED_SUBDIR" "$LEGACY_GC_SHARED_SUBDIR"; do
+    if [ "${locked_of[$layout]:-0}" = 1 ] && [ -d "$gcroots_dir/$layout/targets" ]; then
+      while IFS=$'\t' read -r tag mtime; do
+        tag_stamp_now["$layout/$tag"]=$mtime
+      done < <(find "$gcroots_dir/$layout/targets" -mindepth 1 -maxdepth 1 -type d -printf '%f\t%T@\n')
+    fi
+  done
   declare -a kept_removals=() kept_reasons=()
   for name in "${removals[@]}"; do
     if [ -n "${tag_of[$name]+x}" ]; then
-      if [ "$locked" != 1 ]; then
+      layout=${layout_of[$name]}
+      if [ "${locked_of[$layout]:-0}" != 1 ]; then
         kept_unlocked=$((kept_unlocked + 1))
         continue
       fi
-      if [ "${tag_stamp_now[${tag_of[$name]}]:-}" != "${tag_stamp[${tag_of[$name]}]:-}" ]; then
+      if [ "${tag_stamp_now["$layout/${tag_of[$name]}"]:-}" != "${tag_stamp["$layout/${tag_of[$name]}"]:-}" ]; then
         kept_changed=$((kept_changed + 1))
         continue
       fi
@@ -341,37 +358,50 @@ done
 #    goes when every record is among the removals. With --delete, step 6
 #    lists those it removes, under the lock.
 declare -a shared_removals=()
-if [ "$delete" != 1 ] && [ -d "$gc_store_dir" ]; then
+if [ "$delete" != 1 ]; then
   declare -A dropping=()
   for name in "${removals[@]}"; do
     if [ -n "${ino_of[$name]+x}" ] && [ "${rec_name_of[$name]}" != "$GC_TARGET_RECORD" ]; then
-      dropping[${ino_of[$name]}]=$((${dropping[${ino_of[$name]}]:-0} + 1))
+      key="${layout_of[$name]}/${ino_of[$name]}"
+      dropping[$key]=$((${dropping[$key]:-0} + 1))
     fi
   done
-  while IFS=$'\t' read -r ino links base; do
-    if [ "$((links - 1 - ${dropping[$ino]:-0}))" -le 0 ]; then
-      shared_removals+=("${base%"$GC_ANCHOR_SUFFIX"}")
-    fi
-  done < <(find "$gc_store_dir" -mindepth 1 -maxdepth 1 -type f -name "*$GC_ANCHOR_SUFFIX" \
-    -printf '%i\t%n\t%f\n' | sort -t$'\t' -k3)
+  for layout in "$GC_SHARED_SUBDIR" "$LEGACY_GC_SHARED_SUBDIR"; do
+    [ -d "$gcroots_dir/$layout/store" ] || continue
+    while IFS=$'\t' read -r ino links base; do
+      if [ "$((links - 1 - ${dropping["$layout/$ino"]:-0}))" -le 0 ]; then
+        shared_removals+=("$layout/store/${base%"$GC_ANCHOR_SUFFIX"}")
+      fi
+    done < <(find "$gcroots_dir/$layout/store" -mindepth 1 -maxdepth 1 -type f -name "*$GC_ANCHOR_SUFFIX" \
+      -printf '%i\t%n\t%f\n' | sort -t$'\t' -k3)
+  done
 fi
 
 # 6. Remove, or list. Each path is a claude-skill-* link straight inside
-#    the GC-roots dir or a record under claude-skills/targets; rm on a link
-#    removes the link, never its target. The shared roots go after, those
-#    whose anchor no record links any more, as the lock is held.
+#    the GC-roots dir or a record under agent-skills/targets (or legacy
+#    claude-skills/targets); rm on a link removes the link, never its
+#    target. The shared roots go after, those whose anchor no record links
+#    any more, as the lock is held.
 failed=0
 if [ "$delete" = 1 ] && [ "${#removals[@]}" -gt 0 ]; then
   printf '%s\0' "${removals[@]/#/"$gcroots_dir/"}" | xargs -0 rm -f -- || true
 fi
-if [ "$delete" = 1 ] && [ -n "${gc_roots_lock_fd:-}" ]; then
+if [ "$delete" = 1 ]; then
   shared_removals=()
-  while IFS= read -r base; do
-    rm -f -- "$gc_store_dir/${base%"$GC_ANCHOR_SUFFIX"}" "$gc_store_dir/$base"
-    shared_removals+=("${base%"$GC_ANCHOR_SUFFIX"}")
-  done < <(find "$gc_store_dir" -mindepth 1 -maxdepth 1 -type f -name "*$GC_ANCHOR_SUFFIX" -links 1 \
-    -printf '%f\n' | sort)
-  find "$gc_targets_dir" -mindepth 1 -maxdepth 1 -type d -empty -delete 2>/dev/null || true
+  for layout in "$GC_SHARED_SUBDIR" "$LEGACY_GC_SHARED_SUBDIR"; do
+    [ "${locked_of[$layout]:-0}" = 1 ] || continue
+    if [ -d "$gcroots_dir/$layout/store" ]; then
+      while IFS= read -r base; do
+        rm -f -- "$gcroots_dir/$layout/store/${base%"$GC_ANCHOR_SUFFIX"}" "$gcroots_dir/$layout/store/$base"
+        shared_removals+=("$layout/store/${base%"$GC_ANCHOR_SUFFIX"}")
+      done < <(find "$gcroots_dir/$layout/store" -mindepth 1 -maxdepth 1 -type f -name "*$GC_ANCHOR_SUFFIX" -links 1 \
+        -printf '%f\n' | sort)
+    fi
+    find "$gcroots_dir/$layout/targets" -mindepth 1 -maxdepth 1 -type d -empty -delete 2>/dev/null || true
+  done
+  if [ "${locked_of[$LEGACY_GC_SHARED_SUBDIR]:-0}" = 1 ]; then
+    gc_cleanup_empty_legacy_shared_dir
+  fi
 fi
 for i in "${!removals[@]}"; do
   path=$gcroots_dir/${removals[$i]}
@@ -384,11 +414,11 @@ for i in "${!removals[@]}"; do
     printf 'removed (%s): %s\n' "${reasons[$i]}" "$path"
   fi
 done
-for base in "${shared_removals[@]}"; do
+for rel in "${shared_removals[@]}"; do
   if [ "$delete" = 1 ]; then
-    printf 'removed (no record left): %s\n' "$gc_store_dir/$base"
+    printf 'removed (no record left): %s\n' "$gcroots_dir/$rel"
   else
-    printf 'would remove (no record left): %s\n' "$gc_store_dir/$base"
+    printf 'would remove (no record left): %s\n' "$gcroots_dir/$rel"
   fi
 done
 

@@ -32,9 +32,9 @@ setup() {
   lock="$skills/.agent-skills-nix-lock.json"
   exclude="$PROJ/.git/info/exclude"
   personal="$HOME/.claude/skills"
-  alpha_src="$ALPHA_PKG/share/claude-skills/alpha"
-  beta_src="$BETA_PKG/share/claude-skills/beta"
-  beta_other_src="$BETA_OTHER_PKG/share/claude-skills/beta"
+  alpha_src="$ALPHA_PKG/share/agent-skills/alpha"
+  beta_src="$BETA_PKG/share/agent-skills/beta"
+  beta_other_src="$BETA_OTHER_PKG/share/agent-skills/beta"
 }
 
 reconcile() {
@@ -78,7 +78,7 @@ assert_same_content_elsewhere() {
   # alpha: an older build's copy, compared by hashing both folders.
   # beta: a build at another version and store path, compared by the
   # recorded contentHash.
-  local beta_released="$BETA_RELEASED_PKG/share/claude-skills/beta"
+  local beta_released="$BETA_RELEASED_PKG/share/agent-skills/beta"
   assert_same_content_elsewhere "$beta_src" "$beta_released"
   copy_as_older_build "$alpha_src" "$personal/alpha"
   ln -s "$beta_released" "$personal/beta"
@@ -108,8 +108,8 @@ assert_same_content_elsewhere() {
 }
 
 @test "withNamePrefix wraps of the same content at other store paths are the same version" {
-  local ours="$PX_ALPHA_PKG/share/claude-skills/px-alpha"
-  local theirs="$PX_ALPHA_RELEASED_PKG/share/claude-skills/px-alpha"
+  local ours="$PX_ALPHA_PKG/share/agent-skills/px-alpha"
+  local theirs="$PX_ALPHA_RELEASED_PKG/share/agent-skills/px-alpha"
   assert_same_content_elsewhere "$ours" "$theirs"
   refute [ "$(content_hash "$ours")" = "$(content_hash "$alpha_src")" ]
   mkdir -p "$personal"

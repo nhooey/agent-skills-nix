@@ -12,7 +12,7 @@ setup() {
 
 @test "the re-exposed per-skill package is the alpha skill" {
   assert_equal \
-    "$(jq -r .skillName "$ALPHA_PKG/share/claude-skills/alpha/.agent-skills-nix-managed.json")" \
+    "$(jq -r .skillName "$ALPHA_PKG/share/agent-skills/alpha/.agent-skills-nix-managed.json")" \
     "alpha"
 }
 
@@ -23,7 +23,7 @@ setup() {
   assert_store_symlink "$CUSTOM_TARGET/beta"
 
   local bogus=/nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-bogus
-  ln -sfn "$bogus/share/claude-skills/foo" "$CUSTOM_TARGET/foo"
+  ln -sfn "$bogus/share/agent-skills/foo" "$CUSTOM_TARGET/foo"
   fake_gc_record foo "$bogus"
 
   run "$REAP_APP" "${scope_args[@]}"
