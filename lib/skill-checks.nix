@@ -105,6 +105,12 @@ let
         pkgs.yq-go
         pkgs.lychee
       ];
+      # lychee builds a reqwest TLS client even with --offline; in a Linux Nix
+      # build sandbox SSL_CERT_FILE is /no-cert-file.crt, which makes lychee
+      # abort before checking local files.
+      runtimeEnv = {
+        SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+      };
       text = builtins.readFile ./bash/skill-description-check.sh;
     };
   };

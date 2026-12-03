@@ -206,3 +206,9 @@ EOF
   assert_failure 2
   assert_output --partial "Usage: skill-description-check"
 }
+
+@test "offline link checking still passes when SSL_CERT_FILE points at /no-cert-file.crt" {
+  run env SSL_CERT_FILE=/no-cert-file.crt "$SKILL_DESCRIPTION_CHECK" --settings "$GOOD_SETTINGS" "$GOOD_SKILLS"
+  assert_success
+  assert_output --partial "passes"
+}
