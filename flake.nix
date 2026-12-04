@@ -23,6 +23,16 @@
       url = "github:numtide/treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    document-skills = {
+      url = "github:nhooey/document-skills";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        systems.follows = "systems";
+        flake-parts.follows = "flake-parts";
+        treefmt-nix.follows = "treefmt-nix";
+      };
+    };
   };
 
   outputs =
@@ -211,6 +221,12 @@
             projectRootFile = "flake.nix";
             programs.nixfmt.enable = true;
             programs.shfmt.enable = true;
+            settings.formatter.markdown-sentence-per-line = {
+              command = pkgs.lib.getExe inputs.document-skills.packages.${system}.markdown-sentence-per-line;
+              includes = [ "*.md" ];
+              # Test fixtures include intentional CRLF and malformed frontmatter.
+              excludes = [ "tests/**" ];
+            };
             settings.global.excludes = [
               ".agents/**" # vendored third-party skills — not ours to reformat
               ".claude/**" # the link to .agents/skills, and other agent config
