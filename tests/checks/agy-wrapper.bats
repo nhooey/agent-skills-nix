@@ -165,8 +165,13 @@ EOF
   run "$AGY_WRAPPER" --print 'hello world'
   assert_success
   if [ "$(uname -s)" = "Darwin" ] && [ -x /bin/zsh ]; then
+    local base shim_dir
+    base=${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || printf '/tmp')}
+    shim_dir="${base%/}/agy-system-zsh-$(id -u)"
     assert_output "$(printf 'wrapper:%s\n' \
-      --exec -- env SHELL=/bin/zsh "$BATS_TEST_TMPDIR/stub/agy" \
+      --exec -- /bin/sh -c \
+      'case "$PATH" in "$1:"*) ;; *) PATH="$1:$PATH" ;; esac; export SHELL=/bin/zsh PATH; shift; exec "$@"' \
+      _ "$shim_dir" "$BATS_TEST_TMPDIR/stub/agy" \
       --add-dir "$STORE/pkg-a/share/agent-skills" \
       --add-dir "$STORE/pkg-b/share/agent-skills" \
       --print 'hello world')"
@@ -236,21 +241,36 @@ EOF
   assert_output --partial "no other agy on PATH"
 }
 
-@test "sets SHELL=/bin/zsh on macOS while preserving PATH" {
+@test "sets SHELL=/bin/zsh and shims zsh on PATH on macOS without shadowing other Nix tools" {
+  mkdir -p "$BATS_TEST_TMPDIR/nix-bin"
+  printf '#!/bin/sh\nexit 0\n' >"$BATS_TEST_TMPDIR/nix-bin/zsh"
+  printf '#!/bin/sh\nexit 0\n' >"$BATS_TEST_TMPDIR/nix-bin/bash"
+  chmod u+x "$BATS_TEST_TMPDIR/nix-bin/zsh" "$BATS_TEST_TMPDIR/nix-bin/bash"
+
   cat >"$BATS_TEST_TMPDIR/stub/agy" <<'EOF'
 #!/bin/sh
-printf 'SHELL=%s\nPATH=%s\n' "$SHELL" "$PATH"
+printf 'SHELL=%s\nZSH=%s\nZSH_TARGET=%s\nBASH=%s\nPATH=%s\n' \
+  "$SHELL" \
+  "$(command -v zsh)" \
+  "$(realpath "$(command -v zsh)")" \
+  "$(command -v bash)" \
+  "$PATH"
 EOF
   chmod u+x "$BATS_TEST_TMPDIR/stub/agy"
 
   run env SHELL=/etc/profiles/per-user/example/bin/zsh \
-    PATH="$BATS_TEST_TMPDIR/stub:/custom/nix/bin:$PATH" \
+    TMPDIR="$BATS_TEST_TMPDIR/tmp" \
+    PATH="$BATS_TEST_TMPDIR/stub:$BATS_TEST_TMPDIR/nix-bin:$PATH" \
     "$AGY_WRAPPER"
   assert_success
   if [ "$(uname -s)" = "Darwin" ] && [ -x /bin/zsh ]; then
     assert_line "SHELL=/bin/zsh"
+    assert_line "ZSH=$BATS_TEST_TMPDIR/tmp/agy-system-zsh-$(id -u)/zsh"
+    assert_line "ZSH_TARGET=/bin/zsh"
   else
     assert_line "SHELL=/etc/profiles/per-user/example/bin/zsh"
+    assert_line "ZSH=$BATS_TEST_TMPDIR/nix-bin/zsh"
   fi
-  assert_output --partial "/custom/nix/bin"
+  assert_line "BASH=$BATS_TEST_TMPDIR/nix-bin/bash"
+  assert_output --partial "$BATS_TEST_TMPDIR/nix-bin"
 }

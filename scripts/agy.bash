@@ -20,10 +20,12 @@
 #      info/exclude, outside any marked block;
 #   5. execs the next `agy` on PATH after this program, with
 #      `--add-dir <folder>` for each entry, then the original arguments,
-#      setting `SHELL=/bin/zsh` on macOS (so Antigravity's sandbox-exec
-#      doesn't fail with exit 71 on a Nix-managed login shell), through
-#      `nix-devshell-cached-exports --exec --` when that tool is on PATH
-#      and advertises `--exec` in `--help`.
+#      on macOS setting `SHELL=/bin/zsh` and prepending a per-user shim
+#      directory holding only `zsh -> /bin/zsh` to `PATH` (so
+#      Antigravity's sandbox-exec resolves `zsh` to `/bin/zsh` instead
+#      of a Nix-store zsh that fails with exit 71, without shadowing
+#      `bash` or coreutils), through `nix-devshell-cached-exports --exec --`
+#      when that tool is on PATH and advertises `--exec` in `--help`.
 # Without `.agents/skills/` it execs the real `agy` unchanged.
 # Wrapped by scripts/default.nix (writeShellApplication).
 
@@ -112,6 +114,20 @@ write_skills_json() {
   mv -f "$tmp" "$file"
 }
 
+# darwin_zsh_shim_dir — a per-user directory holding only `zsh -> /bin/zsh`.
+# Prepended to PATH on macOS so Antigravity's sandbox-exec resolves `zsh` to
+# the system /bin/zsh (which Seatbelt permits) instead of a Nix-store zsh
+# (exit 71), without shadowing bash or coreutils the way prepending /bin would.
+darwin_zsh_shim_dir() {
+  local base dir
+  base=${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || printf '/tmp')}
+  dir="${base%/}/agy-system-zsh-$(id -u)"
+  mkdir -p "$dir"
+  chmod u=rwx,go= "$dir"
+  ln -sfn /bin/zsh "$dir/zsh"
+  printf '%s\n' "$dir"
+}
+
 SKILLS_JSON_LINE=/.agents/skills.json
 
 main() {
@@ -137,16 +153,24 @@ main() {
     ensure_excluded "$root"
   fi
 
-  local agy help_text flags=() cmd=() folder
+  local agy help_text zsh_shim_dir flags=() cmd=() folder
   agy=$(real_agy) || die "no other agy on PATH to run"
   for folder in "${folders[@]}"; do
     flags+=(--add-dir "$folder")
   done
   cmd=("$agy" "${flags[@]}" "$@")
-  # On macOS, Antigravity's sandbox-exec rejects execvp() of a Nix-managed
-  # login shell (exit 71); force the system /bin/zsh while keeping PATH.
+  # On macOS, Antigravity's sandbox-exec resolves `zsh` from PATH and rejects
+  # execvp() of a Nix-store binary or symlink (exit 71); force SHELL=/bin/zsh
+  # and prepend a per-user temp shim directory containing only `zsh -> /bin/zsh`
+  # after any devshell PATH setup, leaving bash and other Nix tools unshadowed.
   if [ "$(uname -s)" = "Darwin" ] && [ -x /bin/zsh ]; then
-    cmd=(env SHELL=/bin/zsh "${cmd[@]}")
+    zsh_shim_dir=$(darwin_zsh_shim_dir)
+    # shellcheck disable=SC2016 # Evaluated by /bin/sh -c after devshell PATH setup.
+    cmd=(
+      /bin/sh -c
+      'case "$PATH" in "$1:"*) ;; *) PATH="$1:$PATH" ;; esac; export SHELL=/bin/zsh PATH; shift; exec "$@"'
+      _ "$zsh_shim_dir" "${cmd[@]}"
+    )
   fi
   if command -v nix-devshell-cached-exports >/dev/null 2>&1 &&
     help_text=$(nix-devshell-cached-exports --help 2>/dev/null) &&
