@@ -89,6 +89,18 @@ let
     inherit profile;
   };
 
+  shouldLinkAntigravity = cfg.linkAntigravityGlobalSkills && cfg.scope != "project";
+
+  globalSkillsTargetPath =
+    if cfg.scope == "custom" then
+      cfg.root
+    else
+      "${config.home.homeDirectory}/${profile.personalSuffix}";
+
+  antigravityLinkPaths = lib.filter (
+    p: p != profile.personalSuffix && "${config.home.homeDirectory}/${p}" != globalSkillsTargetPath
+  ) cfg.antigravityGlobalSkillPaths;
+
   # The activation forwards the user's scope choice through to the
   # generated bash apps as explicit flags — no env vars, no implicit
   # defaults. Scope=custom requires `root`; the `throwIf` guards below
@@ -129,5 +141,11 @@ in
       ${reconcile}/bin/reconcile-home-manager ${scopeArgs}
       ${reap}/bin/reap-home-manager ${scopeArgs}
     '';
+
+    home.file = lib.mkIf shouldLinkAntigravity (
+      lib.genAttrs antigravityLinkPaths (_: {
+        source = config.lib.file.mkOutOfStoreSymlink globalSkillsTargetPath;
+      })
+    );
   };
 }

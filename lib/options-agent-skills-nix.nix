@@ -57,8 +57,8 @@ in
       `lib/agent-profiles.nix` names per-scope install suffixes
       (`$HOME/<personalSuffix>` and
       `<project-root>/<projectSuffix>`). Currently supports
-      `claude-code`, `codex`, `cursor`. Throws at eval if the name
-      isn't a known profile.
+      `claude-code`, `codex`, `cursor`, `antigravity`. Throws at eval if
+      the name isn't a known profile.
     '';
   };
 
@@ -91,6 +91,33 @@ in
       Required when `scope = "custom"`. The literal install
       directory; passed verbatim to the reconcile/reap apps as
       `--root=<path>`. Ignored for other scopes.
+    '';
+  };
+
+  linkAntigravityGlobalSkills = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = ''
+      When `true` and `scope` is `"personal"` or `"custom"`, link
+      Antigravity CLI's global skills directories
+      (`antigravityGlobalSkillPaths`) to the reconciled skills directory
+      via Home Manager's `home.file` (`config.lib.file.mkOutOfStoreSymlink`)
+      so Antigravity CLI discovers global skills and `/` slash commands.
+      Entries matching the active agent's own `personalSuffix` are skipped
+      to avoid self-links. Has no effect when `scope = "project"`.
+    '';
+  };
+
+  antigravityGlobalSkillPaths = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [
+      ".gemini/antigravity-cli/skills"
+      ".gemini/config/skills"
+    ];
+    example = [ ".gemini/antigravity-cli/skills" ];
+    description = ''
+      Paths relative to `home.homeDirectory` linked to the reconciled skills
+      directory via `home.file` when `linkAntigravityGlobalSkills` is `true`.
     '';
   };
 }

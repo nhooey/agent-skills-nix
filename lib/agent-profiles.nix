@@ -38,4 +38,9 @@
     personalSuffix = ".cursor/skills";
     projectSuffix = ".cursor/skills";
   };
+  antigravity = {
+    displayName = "Antigravity";
+    personalSuffix = ".gemini/antigravity-cli/skills";
+    projectSuffix = ".agents/skills";
+  };
 }
