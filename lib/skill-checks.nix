@@ -100,6 +100,7 @@ let
       name = "skill-description-check";
       runtimeInputs = [
         pkgs.coreutils
+        pkgs.findutils
         pkgs.gnugrep
         pkgs.jq
         pkgs.yq-go

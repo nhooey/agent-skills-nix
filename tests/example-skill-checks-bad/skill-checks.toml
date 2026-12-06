@@ -4,4 +4,7 @@
 tests-name-skills = true
 
 [description]
+max-chars = 1024
+max-words = 0
+terse-trigger-lint = false
 trigger-first = ["trigger-without-load", "trigger-too-long", "no-such-skill"]

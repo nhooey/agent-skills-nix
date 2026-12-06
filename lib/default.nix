@@ -117,4 +117,8 @@ in
   # rolling the `nix run "$PRJ_ROOT/<dir>#<app>"` calls. Pure — no provenance
   # threading.
   devshellSkillsHook = import ./devshell-skills-hook.nix;
+
+  # Startup customization token budget check helper for any skill set, skills
+  # env, or skill directory, with optional workspace rules and MCP reserve.
+  inherit (import ./skill-budget.nix) mkBudgetCheck;
 }

@@ -44,6 +44,8 @@ let
     fixtureCombinationReused
     fixtureCombinationPrefixResolves
     fixtureCombinationFromPack
+    fixtureLayered
+    fixtureAllMeta
     ;
 
   # bats + the assertion/file/support helper libraries on BATS_LIB_PATH.
@@ -2394,5 +2396,115 @@ in
       msg =
         "skill-checks-bad-settings: `trigger-frist`, or `enable = \"no\"`, in skill-checks.toml "
         + "evaluated without an error";
+    };
+
+  # ──────────────────────────────────────────────────────────────
+  # Directory layout packaging (`harness/`, `model-tiers/`), independent
+  # Nix `meta.description` / `meta.longDescription`, and startup
+  # token budget checks.
+  # ──────────────────────────────────────────────────────────────
+
+  example-skill-layered = mkBatsCheck {
+    name = "example-skill-layered";
+    extraInputs = [
+      pkgs.jq
+      pkgs.yq-go
+    ];
+    env = {
+      LAYERED_ROOT = "${
+        fixtureLayered.packages.${system}.default
+      }/share/agent-skills/example-skill-layered";
+      PLAIN_ROOT = "${skill}/share/agent-skills/example-skill";
+    };
+  };
+
+  skill-meta-description =
+    let
+      layered = fixtureLayered.packages.${system}.default;
+      alphaMeta = fixtureAllMeta.packages.${system}."agent-skill-alpha";
+      betaMeta = fixtureAllMeta.packages.${system}."agent-skill-beta";
+      unknownDescFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkAllSkillsFlake {
+              inherit nixpkgs;
+              namespaceFn = _: "";
+              skillsDir = ./tests/example-skills-dir;
+              name = "unknown-desc";
+              descriptions = {
+                no-such-skill = "boom";
+              };
+            }).packages.${system}
+            true
+        )).success;
+      unknownLongDescFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkAllSkillsFlake {
+              inherit nixpkgs;
+              namespaceFn = _: "";
+              skillsDir = ./tests/example-skills-dir;
+              name = "unknown-long-desc";
+              longDescriptions = {
+                no-such-skill = "boom";
+              };
+            }).packages.${system}
+            true
+        )).success;
+    in
+    mkEvalCheck {
+      name = "skill-meta-description";
+      cond =
+        layered.meta.description == "Rich human-facing Nix meta description for example-skill-layered."
+        &&
+          layered.meta.longDescription
+          == "Extended Nix metadata description kept out of SKILL.md frontmatter."
+        && alphaMeta.meta.description == "Rich human-facing Nix meta description for alpha."
+        && alphaMeta.meta.longDescription == "Extended Nix metadata description for alpha."
+        && betaMeta.meta.description == "Claude Code skill: beta"
+        && !(betaMeta.meta ? longDescription)
+        && unknownDescFails
+        && unknownLongDescFails;
+      msg = "skill-meta-description: Nix meta.description / meta.longDescription contract failed";
+    };
+
+  skill-budget-check = mkBatsCheck {
+    name = "skill-budget-check";
+    extraInputs = [ pkgs.jq ];
+    env = {
+      SKILL_BUDGET_CHECK = lib.getExe self.packages.${system}.skill-budget-check;
+      ALL_SKILLS_ENV = "${allSkills}";
+    };
+  };
+
+  skill-budget-check-drv = self.lib.mkBudgetCheck {
+    inherit pkgs;
+    name = "fixture-all-budget";
+    skills = allSkills;
+  };
+
+  devshell-skills-flake-budget =
+    let
+      dsf = self.lib.mkDevshellSkillsFlake {
+        inherit nixpkgs;
+        name = "test-devshell-budget";
+        sources = [ { source = fixtureAll; } ];
+      };
+    in
+    dsf.checks.${system}.skill-budget;
+
+  devshell-skills-flake-budget-off =
+    let
+      dsf = self.lib.mkDevshellSkillsFlake {
+        inherit nixpkgs;
+        name = "test-devshell-budget-off";
+        sources = [ { source = fixtureAll; } ];
+        budgetCheck.enable = false;
+      };
+    in
+    mkEvalCheck {
+      name = "devshell-skills-flake-budget-off";
+      cond = !(dsf.checks.${system} ? skill-budget);
+      msg = "devshell-skills-flake-budget-off: budgetCheck.enable = false must omit checks.skill-budget";
     };
 }

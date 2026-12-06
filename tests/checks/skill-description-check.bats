@@ -212,3 +212,142 @@ EOF
   assert_success
   assert_output --partial "passes"
 }
+
+@test "description word and character budgets fail over defaults and are configurable" {
+  local dir=$BATS_TEST_TMPDIR/skills settings=$BATS_TEST_TMPDIR/settings.json
+  jq '.description += {"trigger-first": [], "skill-flake": false, "max-words": 20, "max-chars": 150, "terse-trigger-lint": true}' \
+    "$GOOD_SETTINGS" >"$settings"
+
+  mkdir -p "$dir/terse-ok" "$dir/too-many-words" "$dir/too-many-chars"
+  cat >"$dir/terse-ok/SKILL.md" <<'EOF'
+---
+name: terse-ok
+description: Load when editing Nix skill flakes or packaging scripts.
+---
+EOF
+  cat >"$dir/too-many-words/SKILL.md" <<'EOF'
+---
+name: too-many-words
+description: one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twentyone
+---
+EOF
+  cat >"$dir/too-many-chars/SKILL.md" <<'EOF'
+---
+name: too-many-chars
+description: Load-when-configuring-supercalifragilisticexpialidocious-monorepos-with-extraordinarily-long-hyphenated-identifiers-exceeding-one-hundred-fifty-characters-total.
+---
+EOF
+
+  run "$SKILL_DESCRIPTION_CHECK" --settings "$settings" "$dir"
+  assert_failure 1
+  refute_line --partial "terse-ok:"
+  assert_line "too-many-words: description is 21 words, over max-words 20 (description-budget)"
+  assert_line --regexp '^too-many-chars: description is 1[5-9][0-9] characters, over max-chars 150 \(description-budget\)$'
+  assert_equal "${#lines[@]}" 2
+
+  # Setting max-words and max-chars to 0 disables those budget limits.
+  jq '.description += {"max-words": 0, "max-chars": 0}' "$settings" >"$BATS_TEST_TMPDIR/off.json"
+  run "$SKILL_DESCRIPTION_CHECK" --settings "$BATS_TEST_TMPDIR/off.json" "$dir"
+  assert_success
+}
+
+@test "terse-trigger-lint flags Covers inventories and whenever/every always-on phrasing" {
+  local dir=$BATS_TEST_TMPDIR/skills settings=$BATS_TEST_TMPDIR/settings.json
+  jq '.description += {"trigger-first": [], "skill-flake": false, "max-words": 30, "max-chars": 200, "terse-trigger-lint": true}' \
+    "$GOOD_SETTINGS" >"$settings"
+
+  mkdir -p "$dir/covers-inventory" "$dir/whenever-phrasing" "$dir/every-phrasing" "$dir/clean-trigger"
+  cat >"$dir/covers-inventory/SKILL.md" <<'EOF'
+---
+name: covers-inventory
+description: Package Nix skills. Covers derivations, hooks, and checks.
+---
+EOF
+  cat >"$dir/whenever-phrasing/SKILL.md" <<'EOF'
+---
+name: whenever-phrasing
+description: Load whenever editing a Nix flake.
+---
+EOF
+  cat >"$dir/every-phrasing/SKILL.md" <<'EOF'
+---
+name: every-phrasing
+description: Load before every commit in a repository.
+---
+EOF
+  cat >"$dir/clean-trigger/SKILL.md" <<'EOF'
+---
+name: clean-trigger
+description: Load when packaging Nix skills or updating flake checks.
+---
+EOF
+
+  run "$SKILL_DESCRIPTION_CHECK" --settings "$settings" "$dir"
+  assert_failure 1
+  refute_line --partial "clean-trigger:"
+  assert_line 'covers-inventory: description uses a "Covers ..." inventory; keep it terse and trigger-focused (trigger-phrasing)'
+  assert_line 'whenever-phrasing: description uses always-on "whenever" phrasing; name a specific trigger instead (trigger-phrasing)'
+  assert_line 'every-phrasing: description uses always-on "every" phrasing; name a specific trigger instead (trigger-phrasing)'
+  assert_equal "${#lines[@]}" 3
+
+  # Disabling terse-trigger-lint allows them.
+  jq '.description."terse-trigger-lint" = false' "$settings" >"$BATS_TEST_TMPDIR/off.json"
+  run "$SKILL_DESCRIPTION_CHECK" --settings "$BATS_TEST_TMPDIR/off.json" "$dir"
+  assert_success
+}
+
+@test "relative links to references/, harness/, and model-tiers/ are checked and orphan layer files fail" {
+  local dir=$BATS_TEST_TMPDIR/skills settings=$BATS_TEST_TMPDIR/settings.json
+  jq '.description += {"trigger-first": [], "skill-flake": false, "relative-links": true, "orphan-layer-files": true}' \
+    "$GOOD_SETTINGS" >"$settings"
+
+  # Positive fixture: all references/, harness/, and model-tiers/ files are linked.
+  mkdir -p "$dir/layered-ok/references" "$dir/layered-ok/harness" "$dir/layered-ok/model-tiers"
+  cat >"$dir/layered-ok/SKILL.md" <<'EOF'
+---
+name: layered-ok
+description: Load when editing layered skills.
+---
+
+See [ref](references/guide.md), [Claude](harness/claude-code.md#notes), and [std](model-tiers/standard.md).
+EOF
+  printf '# Guide\n' >"$dir/layered-ok/references/guide.md"
+  printf '# Claude\n\n## Notes\n' >"$dir/layered-ok/harness/claude-code.md"
+  printf '# Standard\n' >"$dir/layered-ok/model-tiers/standard.md"
+
+  run "$SKILL_DESCRIPTION_CHECK" --settings "$settings" "$dir"
+  assert_success
+
+  # Negative fixture: broken harness/tier links and orphan harness/tier files
+  # (including one mentioned only inside a fenced code block).
+  mkdir -p "$dir/layered-bad/harness" "$dir/layered-bad/model-tiers"
+  cat >"$dir/layered-bad/SKILL.md" <<'EOF'
+---
+name: layered-bad
+description: Load when testing broken and orphan layer files.
+---
+
+See [missing harness](harness/missing.md) and [missing tier](model-tiers/missing.md).
+
+```markdown
+[code-only](harness/orphan-harness.md)
+```
+EOF
+  printf '# Orphan harness\n' >"$dir/layered-bad/harness/orphan-harness.md"
+  printf '# Orphan tier\n' >"$dir/layered-bad/model-tiers/orphan-tier.md"
+
+  run "$SKILL_DESCRIPTION_CHECK" --settings "$settings" "$dir"
+  assert_failure 1
+  assert_line "layered-bad: SKILL.md links to harness/missing.md, which is not in the skill (relative-links)"
+  assert_line "layered-bad: SKILL.md links to model-tiers/missing.md, which is not in the skill (relative-links)"
+  assert_line "layered-bad: harness/orphan-harness.md is not linked from SKILL.md (orphan-layer-files)"
+  assert_line "layered-bad: model-tiers/orphan-tier.md is not linked from SKILL.md (orphan-layer-files)"
+  assert_equal "${#lines[@]}" 4
+
+  # Disabling orphan-layer-files stops reporting orphans while keeping link checks.
+  jq '.description."orphan-layer-files" = false' "$settings" >"$BATS_TEST_TMPDIR/no-orphan.json"
+  run "$SKILL_DESCRIPTION_CHECK" --settings "$BATS_TEST_TMPDIR/no-orphan.json" "$dir"
+  assert_failure 1
+  refute_line --partial "(orphan-layer-files)"
+  assert_line "layered-bad: SKILL.md links to harness/missing.md, which is not in the skill (relative-links)"
+}

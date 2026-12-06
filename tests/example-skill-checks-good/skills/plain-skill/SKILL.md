@@ -1,6 +1,6 @@
 ---
 name: plain-skill
-description: "A skill that keeps every rule: its description is quoted because it holds a colon."
+description: "A skill that passes all checks: its description is quoted for a colon."
 ---
 
 # Plain skill

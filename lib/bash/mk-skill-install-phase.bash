@@ -46,7 +46,7 @@ awk -v newname="$skill_name" \
   -f "$normalize_frontmatter_awk" \
   SKILL.md >"$skill_dir/SKILL.md"
 chmod 644 "$skill_dir/SKILL.md"
-for d in references scripts "${extra_dirs[@]}"; do
+for d in references scripts harness model-tiers "${extra_dirs[@]}"; do
   if [ -d "$d" ]; then
     mkdir -p "$skill_dir/$d"
     cp -r "$d/." "$skill_dir/$d/"

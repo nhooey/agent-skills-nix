@@ -34,6 +34,20 @@ tests-name-skills = false
 [description]
 enable = true
 
+# Maximum characters and words allowed in a skill's frontmatter `description`.
+# Set either to 0 to disable that limit. (The 1,024-character protocol limit
+# always applies.)
+max-chars = 150
+max-words = 20
+
+# Flag unloaded-skill description anti-patterns: multi-sentence "Covers ..."
+# inventories and "whenever" / "every" always-on phrasing.
+terse-trigger-lint = true
+
+# Require every `.md` file under `harness/` or `model-tiers/` to be referenced by a
+# relative Markdown link from `SKILL.md` (no orphan layer files).
+orphan-layer-files = true
+
 # Skills whose description opens on when to load the skill, with
 # `trigger-first-prefix`, and stays within 500 characters. A name that is no
 # skill's folder is an error.

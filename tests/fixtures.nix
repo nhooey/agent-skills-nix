@@ -434,4 +434,27 @@ in
         }
       ];
     };
+
+  # Single-skill fixture with `harness/` and `model-tiers/` subdirs plus explicit
+  # Nix `meta.description` and `meta.longDescription` independent of SKILL.md
+  # frontmatter `description`.
+  fixtureLayered = mkSkill {
+    skillName = "example-skill-layered";
+    src = ./example-skill-layered;
+    description = "Rich human-facing Nix meta description for example-skill-layered.";
+    longDescription = "Extended Nix metadata description kept out of SKILL.md frontmatter.";
+  };
+
+  # Multi-skill fixture exercising per-skill `descriptions` and
+  # `longDescriptions` overrides in `mkAllSkillsFlake`.
+  fixtureAllMeta = mkAll {
+    skillsDir = ./example-skills-dir;
+    name = "example-skills-dir-meta";
+    descriptions = {
+      alpha = "Rich human-facing Nix meta description for alpha.";
+    };
+    longDescriptions = {
+      alpha = "Extended Nix metadata description for alpha.";
+    };
+  };
 }

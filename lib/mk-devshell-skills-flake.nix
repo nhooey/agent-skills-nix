@@ -43,6 +43,12 @@
   # doesn't pass it; the AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND variable
   # overrides it.
   projectUpdateCommand ? "update-skills-devshell",
+  # Startup customization token budget check configuration. Enabled by default
+  # so `nix flake check` on a `skills-devshell/` sub-flake enforces the
+  # Antigravity startup budget; pass `budgetCheck = { enable = false; }` to
+  # disable, or override `budget`, `mcpReserve`, `ceiling`, `workspaceDir`,
+  # `rulesFiles`, `bytesPerToken`.
+  budgetCheck ? { },
   systems ? defaultSystems,
   # Injected by lib/default.nix, as in the other builders.
   provenance,
@@ -50,7 +56,19 @@
 }:
 let
   internal = import ./internal.nix { inherit nixpkgs; };
+  skillBudget = import ./skill-budget.nix;
   forAllSystems = internal.forAllSystems systems;
+
+  budgetCfg = {
+    enable = true;
+    budget = 20000;
+    mcpReserve = 8000;
+    ceiling = null;
+    workspaceDir = null;
+    rulesFiles = [ ];
+    bytesPerToken = 4;
+  }
+  // budgetCheck;
 
   combo = import ./mk-combination.nix {
     inherit
@@ -81,4 +99,24 @@ in
 
   # The combination itself (re-composable source + home-manager `env`).
   combinations.default = combo;
+
+  # Startup customization token budget check for this devshell's skill set.
+  checks = forAllSystems (
+    system:
+    nixpkgs.lib.optionalAttrs budgetCfg.enable {
+      skill-budget = skillBudget.mkBudgetCheck {
+        pkgs = nixpkgs.legacyPackages.${system};
+        name = "${name}-skill-budget";
+        skills = combo.env.${system};
+        inherit (budgetCfg)
+          budget
+          mcpReserve
+          ceiling
+          workspaceDir
+          rulesFiles
+          bytesPerToken
+          ;
+      };
+    }
+  );
 }

@@ -184,6 +184,15 @@
 
           # The repository's own tools (scripts/), on the dev shell's PATH.
           tools = import ./scripts { inherit pkgs; };
+
+          # Startup customization token budget checker, exposed as both a
+          # package and an app.
+          skillBudgetCheck = (import ./lib/skill-budget.nix).mkProgram { inherit pkgs; };
+          skillBudgetCheckApp = {
+            type = "app";
+            program = "${skillBudgetCheck}/bin/skill-budget-check";
+            meta.description = skillBudgetCheck.meta.description;
+          };
         in
         {
           # Route the two root-level cleanup apps through the same
@@ -205,11 +214,13 @@
               ${name} = cliApp;
               # Legacy alias of the `agent-skills-nix` app.
               ${legacyName} = cliApp;
+              skill-budget-check = skillBudgetCheckApp;
             };
 
           packages.${name} = cli;
           # Legacy alias of the `agent-skills-nix` package.
           packages.${legacyName} = cli;
+          packages.skill-budget-check = skillBudgetCheck;
 
           # Temporary: `agy` with the project's Nix-store skills; see
           # scripts/agy.bash.
