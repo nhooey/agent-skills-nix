@@ -58,8 +58,9 @@ let
     };
   }
   # The data options forwarded verbatim into the home-manager module
-  # (`skills`, `autoDiscover`, `agent`, `scope`, `root`) — shared so the
-  # shim's option types stay in lockstep with what it forwards into.
+  # (`skills`, `autoDiscover`, `agent`, `scope`, `root`,
+  # `linkAntigravityGlobalSkills`, `antigravityGlobalSkillPaths`) — shared so
+  # the shim's option types stay in lockstep with what it forwards into.
   // import ./lib/options-agent-skills-nix.nix { inherit lib; };
 
   cfg = config.services.${constants.name};
@@ -102,6 +103,8 @@ in
             agent
             scope
             root
+            linkAntigravityGlobalSkills
+            antigravityGlobalSkillPaths
             ;
         };
       };

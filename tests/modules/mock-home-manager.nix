@@ -18,6 +18,20 @@
       type = lib.types.listOf lib.types.package;
       default = [ ];
     };
+    home.file = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options.source = lib.mkOption {
+            type = lib.types.unspecified;
+          };
+        }
+      );
+      default = { };
+    };
+    lib = lib.mkOption {
+      type = lib.types.attrsOf lib.types.unspecified;
+      default = { };
+    };
     home.activation = lib.mkOption {
       # `data` is what `lib.hm.dag.entryAfter` puts the script text into;
       # tests assert on it directly.
@@ -35,6 +49,13 @@
         }
       );
       default = { };
+    };
+  };
+
+  config = {
+    lib.file.mkOutOfStoreSymlink = path: {
+      __outOfStoreSymlink = true;
+      target = toString path;
     };
   };
 }

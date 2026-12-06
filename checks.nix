@@ -892,6 +892,86 @@ in
         + "reconcile + reap with --scope=personal; got:\n${data}";
     };
 
+  # Home-manager module Antigravity global skills linking via `home.file` +
+  # `config.lib.file.mkOutOfStoreSymlink`:
+  #   - personal scope (default `claude-code`) links both Antigravity CLI
+  #     global skills paths to `"${homeDirectory}/.claude/skills"`
+  #   - custom scope targets `cfg.root`
+  #   - `linkAntigravityGlobalSkills = false` emits no `home.file` entries
+  #   - `scope = "project"` emits no `home.file` entries
+  #   - `agent = "antigravity"` skips the self-link
+  #     `.gemini/antigravity-cli/skills` while still linking
+  #     `.gemini/config/skills`
+  home-manager-module-antigravity-global-skills-link =
+    let
+      evalFilesWith =
+        cfg:
+        (nixpkgs.lib.evalModules {
+          specialArgs.lib = mockHomeManagerLib;
+          modules = [
+            mockHomeManager
+            self.homeManagerModules.default
+            {
+              _module.args.pkgs = pkgs;
+              programs.agent-skills-nix = {
+                enable = true;
+                skills = [ alphaPkg ];
+              }
+              // cfg;
+            }
+          ];
+        }).config.home.file;
+      expectLink = target: {
+        __outOfStoreSymlink = true;
+        inherit target;
+      };
+      personalFiles = evalFilesWith { scope = "personal"; };
+      customFiles = evalFilesWith {
+        scope = "custom";
+        root = "/home/test/.agents/skills";
+      };
+      disabledFiles = evalFilesWith {
+        scope = "personal";
+        linkAntigravityGlobalSkills = false;
+      };
+      projectFiles = evalFilesWith { scope = "project"; };
+      antigravityFiles = evalFilesWith {
+        scope = "personal";
+        agent = "antigravity";
+      };
+    in
+    mkEvalCheck {
+      name = "home-manager-module-antigravity-global-skills-link";
+      cond =
+        builtins.attrNames personalFiles == [
+          ".gemini/antigravity-cli/skills"
+          ".gemini/config/skills"
+        ]
+        && personalFiles.".gemini/antigravity-cli/skills".source == expectLink "/home/test/.claude/skills"
+        && personalFiles.".gemini/config/skills".source == expectLink "/home/test/.claude/skills"
+        &&
+          builtins.attrNames customFiles == [
+            ".gemini/antigravity-cli/skills"
+            ".gemini/config/skills"
+          ]
+        && customFiles.".gemini/antigravity-cli/skills".source == expectLink "/home/test/.agents/skills"
+        && customFiles.".gemini/config/skills".source == expectLink "/home/test/.agents/skills"
+        && disabledFiles == { }
+        && projectFiles == { }
+        && builtins.attrNames antigravityFiles == [ ".gemini/config/skills" ]
+        && !(antigravityFiles ? ".gemini/antigravity-cli/skills")
+        &&
+          antigravityFiles.".gemini/config/skills".source
+          == expectLink "/home/test/.gemini/antigravity-cli/skills";
+      msg =
+        "home-manager-module-antigravity-global-skills-link: unexpected home.file entries.\n"
+        + "personal: ${builtins.toJSON personalFiles}\n"
+        + "custom: ${builtins.toJSON customFiles}\n"
+        + "disabled: ${builtins.toJSON disabledFiles}\n"
+        + "project: ${builtins.toJSON projectFiles}\n"
+        + "antigravity: ${builtins.toJSON antigravityFiles}";
+    };
+
   # autoDiscover flag: when `true`, packages in `home.packages` that
   # carry `passthru.isFlakeSkill` are reconciled in addition to whatever
   # is in `skills`. Default (`false`) must leave them out. The gating is
@@ -2031,6 +2111,8 @@ in
               agent = "codex";
               scope = "custom";
               root = "/custom/skills";
+              linkAntigravityGlobalSkills = false;
+              antigravityGlobalSkillPaths = [ ".gemini/antigravity-cli/skills" ];
             };
           }
         ];
@@ -2048,6 +2130,8 @@ in
         && forwarded.agent == "codex"
         && forwarded.scope == "custom"
         && forwarded.root == "/custom/skills"
+        && forwarded.linkAntigravityGlobalSkills == false
+        && forwarded.antigravityGlobalSkillPaths == [ ".gemini/antigravity-cli/skills" ]
         && builtins.length forwarded.skills == 2;
       msg =
         "darwin-shim-forwards: forwarded values mismatch: "
