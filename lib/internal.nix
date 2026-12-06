@@ -324,14 +324,20 @@ let
       name,
       src,
       version ? "0.1.0",
+      # Human-facing Nix derivation `meta.description`, independent of
+      # `SKILL.md` frontmatter `description` (which stays terse for agent
+      # startup token budgets).
       description ? "Claude Code skill: ${name}",
+      # Optional extended Nix derivation `meta.longDescription`, independent
+      # of `SKILL.md` frontmatter. Omitted from `meta` when null.
+      longDescription ? null,
       # Additional top-level directories to ship alongside the standard
-      # SKILL.md / references / scripts trio. Use for upstream skills whose
-      # SKILL.md references content in non-standard subdirs (e.g.
-      # anthropics/skills' skill-creator references `agents/`, `assets/`,
-      # `eval-viewer/`). Each entry is a bare directory name relative to
-      # the skill source root; missing dirs are silently ignored, same as
-      # references/scripts.
+      # SKILL.md / references / scripts / harness / model-tiers layout. Use for
+      # upstream skills whose SKILL.md references content in non-standard
+      # subdirs (e.g. anthropics/skills' skill-creator references `agents/`,
+      # `assets/`, `eval-viewer/`). Each entry is a bare directory name
+      # relative to the skill source root; missing dirs are silently ignored,
+      # same as references/scripts/harness/model-tiers.
       extraDirs ? [ ],
       # Additional top-level files to ship at the install root. Each entry
       # is a shell glob evaluated in the skill source root at install time
@@ -418,11 +424,16 @@ let
       extraDirsArgs = lib.concatMapStringsSep " " lib.escapeShellArg extraDirs;
       # The install script lives in its own file; see it for each value.
       installPhase = "source ${installPhaseScript}\n";
-      meta = with pkgs.lib; {
-        inherit description;
-        license = licenses.asl20;
-        platforms = platforms.unix;
-      };
+      meta =
+        with pkgs.lib;
+        {
+          inherit description;
+          license = licenses.asl20;
+          platforms = platforms.unix;
+        }
+        // optionalAttrs (longDescription != null) {
+          inherit longDescription;
+        };
     };
 
   # A subdirectory of `skillsDir` is a "skill" iff it contains a SKILL.md.

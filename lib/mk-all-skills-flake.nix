@@ -74,9 +74,9 @@
   #     lastModifiedDate; }     # self.lastModifiedDate ("%Y%m%d%H%M%S")
   source ? null,
   # Additional top-level directories from each discovered skill's source
-  # to ship into the install alongside SKILL.md / references / scripts.
-  # Applied uniformly to every discovered skill; missing dirs are
-  # silently ignored per the standard posture. Same semantics as
+  # to ship into the install alongside SKILL.md / references / scripts /
+  # harness / model-tiers. Applied uniformly to every discovered skill; missing
+  # dirs are silently ignored per the standard posture. Same semantics as
   # mkSkill's `extraDirs`.
   extraDirs ? [ ],
   # Additional top-level files from each discovered skill's source to
@@ -93,6 +93,15 @@
   # `pkgs`: `{ my-skill = pkgs: [ pkgs.babashka ]; }`. A skill left out
   # gets no wrapping. Same semantics as mkSkillFlake's `scriptInputs`.
   scriptInputs ? { },
+  # Per-skill Nix derivation `meta.description` overrides, keyed by each
+  # skill's discovered (pre-rename) name. Independent of `SKILL.md`
+  # frontmatter `description` so rich prose lives in Nix metadata while
+  # frontmatter stays terse.
+  descriptions ? { },
+  # Per-skill Nix derivation `meta.longDescription` overrides, keyed by
+  # each skill's discovered (pre-rename) name. Omitted from `meta` when
+  # absent or null.
+  longDescriptions ? { },
   # Injected by lib/default.nix from this flake's `self`. Same role as in
   # mk-skill-flake.nix.
   provenance,
@@ -111,11 +120,13 @@ let
 
   discovered = internal.discoverSkills skillsDir;
 
-  # A `scriptInputs` key that names no discovered skill is an error, so a
-  # renamed skill can't silently lose its scripts' tools.
-  unknownScriptInputs = lib.subtractLists (map (s: s.name) discovered) (
-    builtins.attrNames scriptInputs
-  );
+  # A `scriptInputs`, `descriptions`, or `longDescriptions` key that names
+  # no discovered skill is an error, so a renamed skill can't silently lose
+  # its scripts' tools or Nix metadata.
+  discoveredNames = map (s: s.name) discovered;
+  unknownScriptInputs = lib.subtractLists discoveredNames (builtins.attrNames scriptInputs);
+  unknownDescriptions = lib.subtractLists discoveredNames (builtins.attrNames descriptions);
+  unknownLongDescriptions = lib.subtractLists discoveredNames (builtins.attrNames longDescriptions);
 
   pp = if packagePrefix == null then internal.defaultPackagePrefix else packagePrefix;
 
@@ -170,12 +181,20 @@ let
     system:
     map (s: {
       inherit (s) name key;
-      drv = internal.mkSkill system {
-        inherit (s) name src;
-        originalSkillName = s.originalName;
-        scriptInputs = (scriptInputs.${s.originalName} or (_pkgs: [ ])) nixpkgs.legacyPackages.${system};
-        inherit extraDirs extraFiles provenance;
-      };
+      drv = internal.mkSkill system (
+        {
+          inherit (s) name src;
+          originalSkillName = s.originalName;
+          scriptInputs = (scriptInputs.${s.originalName} or (_pkgs: [ ])) nixpkgs.legacyPackages.${system};
+          inherit extraDirs extraFiles provenance;
+        }
+        // lib.optionalAttrs (descriptions ? ${s.originalName}) {
+          description = descriptions.${s.originalName};
+        }
+        // lib.optionalAttrs (longDescriptions ? ${s.originalName}) {
+          longDescription = longDescriptions.${s.originalName};
+        }
+      );
     }) renamed;
 
   # The skill set, guarded against a `renameFn` collapsing two skills onto
@@ -257,6 +276,10 @@ let
 in
 assert lib.assertMsg (unknownScriptInputs == [ ])
   "mkAllSkillsFlake: scriptInputs names no discovered skill: ${lib.concatStringsSep ", " unknownScriptInputs}";
+assert lib.assertMsg (unknownDescriptions == [ ])
+  "mkAllSkillsFlake: descriptions names no discovered skill: ${lib.concatStringsSep ", " unknownDescriptions}";
+assert lib.assertMsg (unknownLongDescriptions == [ ])
+  "mkAllSkillsFlake: longDescriptions names no discovered skill: ${lib.concatStringsSep ", " unknownLongDescriptions}";
 {
   packages = forAllSystems (
     system:

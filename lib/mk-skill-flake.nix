@@ -41,11 +41,18 @@
   # fanout by overriding the `systems` input instead of forking. Pass an
   # explicit list or `import <your systems input>` to override per call.
   systems ? defaultSystems,
+  # Human-facing Nix derivation `meta.description`, independent of `SKILL.md`
+  # frontmatter `description` so rich prose lives in Nix metadata while
+  # frontmatter stays terse for agent startup token budgets.
   description ? "Claude Code skill: ${skillName}",
+  # Optional extended Nix derivation `meta.longDescription`, independent of
+  # `SKILL.md` frontmatter. Omitted from `meta` when null.
+  longDescription ? null,
   version ? "0.1.0",
   # Additional top-level directories from `src` to ship into the install
-  # alongside SKILL.md / references / scripts. Use for upstream skills with
-  # non-standard layouts. Empty list keeps the strict default surface.
+  # alongside SKILL.md / references / scripts / harness / model-tiers. Use for
+  # upstream skills with non-standard layouts. Empty list keeps the strict
+  # default surface.
   extraDirs ? [ ],
   # Additional top-level files from `src` to ship at the install root.
   # Each entry is a shell glob evaluated in `src` (nullglob: no-match
@@ -109,6 +116,7 @@ let
         src
         version
         description
+        longDescription
         extraDirs
         extraFiles
         provenance
