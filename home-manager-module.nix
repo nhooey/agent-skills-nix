@@ -125,7 +125,7 @@ in
   options.programs.${constants.name} = optionDecls;
 
   config = lib.mkIf cfg.enable {
-    home.activation.flakeSkillsReconcile = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    home.activation.agentSkillsNixReconcile = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       ${reconcile}/bin/reconcile-home-manager ${scopeArgs}
       ${reap}/bin/reap-home-manager ${scopeArgs}
     '';

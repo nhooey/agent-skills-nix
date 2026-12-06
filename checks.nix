@@ -855,7 +855,7 @@ in
   # ──────────────────────────────────────────────────────────────
 
   # Home-manager module evaluates: writes a non-empty
-  # `home.activation.flakeSkillsReconcile.data` that invokes both the
+  # `home.activation.agentSkillsNixReconcile.data` that invokes both the
   # reconcile and reap binaries. Pure string assertion on the evaluated
   # activation text — no filesystem effects.
   home-manager-module-evaluates =
@@ -878,7 +878,7 @@ in
           }
         ];
       };
-      data = eval.config.home.activation.flakeSkillsReconcile.data;
+      data = eval.config.home.activation.agentSkillsNixReconcile.data;
     in
     mkEvalCheck {
       name = "home-manager-module-evaluates";
@@ -930,7 +930,7 @@ in
       reconcileScript =
         ev:
         let
-          data = ev.config.home.activation.flakeSkillsReconcile.data;
+          data = ev.config.home.activation.agentSkillsNixReconcile.data;
           firstLine = builtins.head (lib.splitString "\n" data);
           reconcileBin = builtins.head (lib.splitString " " firstLine);
         in
@@ -1038,7 +1038,7 @@ in
           }
         ];
       };
-      data = eval.config.home.activation.flakeSkillsReconcile.data;
+      data = eval.config.home.activation.agentSkillsNixReconcile.data;
       reconcileBin = builtins.head (lib.splitString " " (builtins.head (lib.splitString "\n" data)));
       script = builtins.readFile reconcileBin;
     in
@@ -1117,7 +1117,7 @@ in
           }
         ];
       };
-      data = eval.config.home.activation.flakeSkillsReconcile.data;
+      data = eval.config.home.activation.agentSkillsNixReconcile.data;
       reconcileBin = builtins.head (lib.splitString " " (builtins.head (lib.splitString "\n" data)));
       script = builtins.readFile reconcileBin;
     in
@@ -2163,8 +2163,8 @@ in
           ];
         };
       };
-      oldData = oldEval.config.home.activation.flakeSkillsReconcile.data;
-      newData = newEval.config.home.activation.flakeSkillsReconcile.data;
+      oldData = oldEval.config.home.activation.agentSkillsNixReconcile.data;
+      newData = newEval.config.home.activation.agentSkillsNixReconcile.data;
     in
     mkEvalCheck {
       name = "home-manager-module-renamed-options";
