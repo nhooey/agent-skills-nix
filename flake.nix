@@ -193,6 +193,15 @@
             program = "${skillBudgetCheck}/bin/skill-budget-check";
             meta.description = skillBudgetCheck.meta.description;
           };
+
+          # Flake lock skill deduplication checker, exposed as both a package
+          # and an app.
+          skillLockCheck = (import ./lib/skill-lock.nix).mkProgram { inherit pkgs; };
+          skillLockCheckApp = {
+            type = "app";
+            program = "${skillLockCheck}/bin/skill-lock-check";
+            meta.description = skillLockCheck.meta.description;
+          };
         in
         {
           # Route the two root-level cleanup apps through the same
@@ -215,12 +224,14 @@
               # Legacy alias of the `agent-skills-nix` app.
               ${legacyName} = cliApp;
               skill-budget-check = skillBudgetCheckApp;
+              skill-lock-check = skillLockCheckApp;
             };
 
           packages.${name} = cli;
           # Legacy alias of the `agent-skills-nix` package.
           packages.${legacyName} = cli;
           packages.skill-budget-check = skillBudgetCheck;
+          packages.skill-lock-check = skillLockCheck;
 
           # Temporary: `agy` with the project's Nix-store skills; see
           # scripts/agy.bash.
