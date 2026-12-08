@@ -14,6 +14,8 @@
   nixpkgs,
   # Identical to mkAggregateSkillsFlake.sources.
   sources,
+  # Identical to mkAggregateSkillsFlake.exclude.
+  exclude ? [ ],
   # Reconcile-ownership appName, e.g. "skillspkgs-authoring".
   name,
   # Home-manager env package name. Can't be derived from the aggregate
@@ -47,6 +49,7 @@ let
     inherit
       nixpkgs
       sources
+      exclude
       name
       agent
       systems

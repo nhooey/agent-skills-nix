@@ -320,6 +320,200 @@ in
     ];
   };
 
+  # ── Aggregate exclude (per-source and top-level `exclude`) ───────────
+  # Single source exposing alpha + beta with `beta` excluded, in both
+  # verbatim and prefixed variants.
+  fixtureAggExclude = mkAgg {
+    name = "exclude-single";
+    sources = [
+      {
+        source = mkAll {
+          skillsDir = ./example-skills-dir;
+          name = "exclude-src";
+        };
+        exclude = [ "beta" ];
+      }
+    ];
+  };
+  fixtureAggExcludePrefixed = mkAgg {
+    name = "exclude-px";
+    sources = [
+      {
+        source = mkAll {
+          skillsDir = ./example-skills-dir;
+          name = "exclude-px-src";
+        };
+        prefix = "px";
+        # Per-source `exclude` matches the *upstream* name (`beta`), even
+        # though the kept skill lands re-prefixed as `px-alpha`.
+        exclude = [ "beta" ];
+      }
+    ];
+  };
+
+  # Overlapping allowlist (`skills`) and `exclude` on one source: `exclude`
+  # takes precedence and omits `beta`, leaving only `alpha`.
+  fixtureAggExcludeOverlapSkills = mkAgg {
+    name = "exclude-overlap";
+    sources = [
+      {
+        source = mkAll {
+          skillsDir = ./example-skills-dir;
+          name = "exclude-overlap-src";
+        };
+        skills = [
+          "alpha"
+          "beta"
+        ];
+        exclude = [ "beta" ];
+      }
+    ];
+  };
+
+  # Combination-level `exclude`: omits skills by post-prefix installed name
+  # across multiple sources (`beta` from the verbatim source, `cx-gamma` from
+  # the prefixed source), leaving only `alpha` in `packages`, `env`, and apps.
+  fixtureCombinationExclude = mkCombo {
+    name = "combo-exclude";
+    envName = "agent-skills-combo-exclude";
+    sources = [
+      {
+        source = mkAll {
+          skillsDir = ./example-skills-dir;
+          name = "combo-exclude-a";
+        };
+      }
+      {
+        source = mkAll {
+          skillsDir = ./example-source-dir;
+          name = "combo-exclude-b";
+        };
+        prefix = "cx";
+      }
+    ];
+    exclude = [
+      "beta"
+      "cx-gamma"
+    ];
+  };
+
+  # Re-using a combination as a source and excluding one of its skills via
+  # per-source `exclude`.
+  fixtureCombinationReusedExclude = mkAgg {
+    name = "combo-reused-exclude";
+    sources = [
+      {
+        source = mkCombo {
+          name = "combo-full";
+          envName = "agent-skills-combo-full";
+          sources = [
+            {
+              source = mkAll {
+                skillsDir = ./example-skills-dir;
+                name = "combo-full-a";
+              };
+            }
+            {
+              source = mkAll {
+                skillsDir = ./example-source-dir;
+                name = "combo-full-b";
+              };
+              prefix = "cx";
+            }
+          ];
+        };
+        exclude = [ "cx-gamma" ];
+      }
+    ];
+  };
+
+  # Overlapping allowlist (`skills`) on a source + top-level `exclude` on a
+  # combination: `exclude` omits `beta`, leaving only `alpha`.
+  fixtureCombinationExcludeOverlap = mkCombo {
+    name = "combo-exclude-overlap";
+    envName = "agent-skills-combo-exclude-overlap";
+    sources = [
+      {
+        source = mkAll {
+          skillsDir = ./example-skills-dir;
+          name = "combo-exclude-overlap-src";
+        };
+        skills = [
+          "alpha"
+          "beta"
+        ];
+      }
+    ];
+    exclude = [ "beta" ];
+  };
+
+  # Error cases (lazy until forced by eval checks):
+  # Unknown skill name in per-source `exclude`.
+  fixtureAggExcludeUnknownSource = mkAgg {
+    name = "exclude-unknown-src";
+    sources = [
+      {
+        source = mkAll {
+          skillsDir = ./example-skills-dir;
+          name = "exclude-unknown-a";
+        };
+        exclude = [ "nonexistent" ];
+      }
+    ];
+  };
+
+  # Skill present in source but not in its `skills` allowlist -> fails eval
+  # rather than silently lingering as a no-op.
+  fixtureAggExcludeNotInAllowlist = mkAgg {
+    name = "exclude-not-in-allowlist";
+    sources = [
+      {
+        source = mkAll {
+          skillsDir = ./example-skills-dir;
+          name = "exclude-not-in-allowlist-a";
+        };
+        skills = [ "alpha" ];
+        exclude = [ "beta" ];
+      }
+    ];
+  };
+
+  # Unknown skill name in combination top-level `exclude`.
+  fixtureCombinationExcludeUnknown = mkCombo {
+    name = "combo-exclude-unknown";
+    envName = "agent-skills-combo-exclude-unknown";
+    sources = [
+      {
+        source = mkAll {
+          skillsDir = ./example-skills-dir;
+          name = "combo-exclude-unknown-a";
+        };
+      }
+    ];
+    exclude = [ "nonexistent" ];
+  };
+
+  # Ambiguous bare name in per-source `exclude` fails eval; excluding by exact
+  # package key disambiguates and keeps the other package.
+  fixtureAggExcludeAmbiguousBare = mkAgg {
+    name = "exclude-ambiguous-bare";
+    sources = [
+      {
+        source = fixtureAmbiguousSource;
+        exclude = [ "tdd" ];
+      }
+    ];
+  };
+  fixtureAggExcludeByKey = mkAgg {
+    name = "exclude-by-key";
+    sources = [
+      {
+        source = fixtureAmbiguousSource;
+        exclude = [ "agent-skill-pyroxin-tdd" ];
+      }
+    ];
+  };
+
   # ── Ambiguous bare-name cherry-pick (select-by-key escape hatch) ─────
   # All three source from `fixtureAmbiguousSource` (two packages, same bare
   # `tdd`). They stay lazy here; the eval checks force `.packages` /
