@@ -15,8 +15,10 @@
 {
   nixpkgs,
   # Same `sources` contract as mkCombination / mkAggregateSkillsFlake:
-  # `[ { source; skills ? null; pack ? null; prefix ? null; } ]`.
+  # `[ { source; skills ? null; pack ? null; prefix ? null; exclude ? [ ]; } ]`.
   sources,
+  # Identical to mkCombination.exclude.
+  exclude ? [ ],
   # Reconcile-ownership appName — the single owner, so one `purge` (or `reap`)
   # sweeps the whole set. Also the `<verb>-<name>` suffix on each app's binary.
   name ? "devshell-skills",
@@ -77,6 +79,7 @@ let
       provenance
       defaultSystems
       sources
+      exclude
       name
       envName
       packagePrefix

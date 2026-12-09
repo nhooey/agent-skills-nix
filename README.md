@@ -495,8 +495,9 @@ let
       { source = git-skills; }                              # all skills
       { source = nix-skills; skills = [ "nix-flakes" ]; }   # subset
       { source = skill-creator; prefix = "anthropic"; }     # namespaced
-      { source = superpowers;   prefix = "superpowers"; }
+      { source = superpowers;   prefix = "superpowers"; exclude = [ "brainstorming" ]; }
     ];
+    exclude = [ ];                                          # optional union-wide exclusions
   };
 in {
   packages.${system} = agg.packages.${system};
@@ -518,7 +519,11 @@ It returns:
 | `apps`           | `forAllSystems` attrset | the combined `install`/`uninstall`/`preview`/`reap`/`purge`/`reconcile` apps over the **union** (base + every source), all under `<verb>-${name}`. `reconcile` converges the target to the whole union; `purge` tears the whole lineage's slice out of a scope (see [Retiring agent-skills-nix](#retiring-agent-skills-nix)). |
 | `reconcileScript`| `system → string`       | the declarative dev-shell one-liner: `reconcile-${name} --scope=project`. A single command (one owner of the target). |
 
-`sources` entries are `{ source; skills ? null; pack ? null; prefix ? null; }`: `skills = null` installs everything (a list cherry-picks by upstream name); `pack` names a skills env (a `mkSkillsEnv` bundle) in the source's `packages.<system>` and cherry-picks exactly its members — so a named bundle's own membership is the source of truth, instead of restating its skill list (mutually exclusive with `skills`).
+`sources` entries are `{ source; skills ? null; pack ? null; prefix ? null; exclude ? [ ]; }`: `skills = null` installs everything (a list cherry-picks by upstream name); `pack` names a skills env (a `mkSkillsEnv` bundle) in the source's `packages.<system>` and cherry-picks exactly its members — so a named bundle's own membership is the source of truth, instead of restating its skill list (mutually exclusive with `skills`).
+`exclude` omits specific skills at evaluation time without falling back to manual allowlist expansion or runtime personal-scope deferral.
+On a source entry, `exclude` matches by upstream skill name (or exact package key to disambiguate) and runs after any `skills`/`pack` selection, so overlapping allowlist and `exclude` entries omit the skill.
+Top-level `exclude` on `mkAggregateSkillsFlake` (and `mkCombination` / `mkDevshellSkillsFlake`) matches by installed post-prefix skill name (or exact package key) across the whole union.
+Any unknown skill name in `exclude` (including one not present in a source's `skills`/`pack` selection) fails evaluation so typos and renamed skills do not silently linger.
 `prefix = null` merges the source's packages verbatim, otherwise every skill is re-prefixed via `withNamePrefixSource`.
 `packagePrefix` is flake-wide (one value for filtering every source's keys and for re-keying the merged output).
 `source` / `namespaceFn` apply to the optional local `skillsDir` base, exactly as in `mkAllSkillsFlake`.
@@ -571,7 +576,7 @@ in {
 
 Because `packages` is preserved, `{ source = authoring; }` splices the *whole* combination into another `mkAggregateSkillsFlake` — prefixes intact — instead of forcing a consumer to re-derive its source list by hand.
 It returns `{ packages; apps; reconcileScript; env; }`, all system-parametric (`env.<sys>` is the bundled home-manager env).
-`envName` defaults to `name`; `packagePrefix`, `agent`, and `systems` match `mkAggregateSkillsFlake`'s defaults.
+`envName` defaults to `name`; `exclude`, `packagePrefix`, `agent`, and `systems` match `mkAggregateSkillsFlake`'s defaults.
 
 ### `mkDevshellSkillsFlake`
 
@@ -589,7 +594,7 @@ outputs = { nixpkgs, agent-skills-nix, ... }@inputs:
   };
 ```
 
-Args mirror [`mkCombination`](#mkcombination) (`sources`, `name`, `envName`, `packagePrefix`, `agent`, `systems`), but two defaults are tuned for the per-repo dev-shell convention so a sub-flake can omit them:
+Args mirror [`mkCombination`](#mkcombination) (`sources`, `exclude`, `name`, `envName`, `packagePrefix`, `agent`, `systems`), but two defaults are tuned for the per-repo dev-shell convention so a sub-flake can omit them:
 
 - `envName` defaults to `"agent-skills-${name}"` (not the bare `name` that `mkCombination` uses).
   A dev-shell `name` is already repo-namespaced (`<repo>-devshell`), so the home-manager env lands under the shared `agent-skills-` namespace — `agent-skills-<repo>-devshell` — matching the prefix `mkAllSkillsFlake` uses for its `agent-skills-<owner>-all` key.

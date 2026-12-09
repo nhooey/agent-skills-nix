@@ -37,6 +37,17 @@ let
     fixtureAggCoexistB
     fixtureAggCherryPick
     fixtureAggCherryPickPrefixed
+    fixtureAggExclude
+    fixtureAggExcludePrefixed
+    fixtureAggExcludeOverlapSkills
+    fixtureCombinationExclude
+    fixtureCombinationReusedExclude
+    fixtureCombinationExcludeOverlap
+    fixtureAggExcludeUnknownSource
+    fixtureAggExcludeNotInAllowlist
+    fixtureCombinationExcludeUnknown
+    fixtureAggExcludeAmbiguousBare
+    fixtureAggExcludeByKey
     fixtureAggAmbiguousBare
     fixtureAggKeySelect
     fixtureAggKeySelectTypo
@@ -1505,6 +1516,79 @@ in
       builtins.attrNames fixtureAggCherryPick.packages.${system} == [ "agent-skill-alpha" ]
       && builtins.attrNames fixtureAggCherryPickPrefixed.packages.${system} == [ "agent-skill-px-alpha" ];
     msg = "cherry-pick package set must contain only the selected skill's key";
+  };
+
+  # Declarative `exclude`: per-source (verbatim, prefixed, overlapping
+  # allowlist/exclude) and combination top-level `exclude` omit excluded skills
+  # at reconcile time.
+  aggregate-exclude = mkBatsCheck {
+    name = "aggregate-exclude";
+    env = {
+      RECONCILE_VERBATIM_APP = fixtureAggExclude.apps.${system}.reconcile.program;
+      RECONCILE_PREFIXED_APP = fixtureAggExcludePrefixed.apps.${system}.reconcile.program;
+      RECONCILE_OVERLAP_APP = fixtureAggExcludeOverlapSkills.apps.${system}.reconcile.program;
+      RECONCILE_COMBO_APP = fixtureCombinationExclude.apps.${system}.reconcile.program;
+    };
+  };
+
+  # Package-set and env-membership checks for `exclude` on single sources,
+  # combinations, re-used combinations, overlapping allowlists, and
+  # `mkDevshellSkillsFlake`.
+  aggregate-exclude-packages =
+    let
+      comboEnvNames = map (m: m.name) fixtureCombinationExclude.env.${system}.passthru.flakeSkillsEnv;
+      overlapEnvNames = map (
+        m: m.name
+      ) fixtureCombinationExcludeOverlap.env.${system}.passthru.flakeSkillsEnv;
+      devshellWithExclude = self.lib.mkDevshellSkillsFlake {
+        inherit nixpkgs;
+        name = "exclude-devshell";
+        sources = [ { source = fixtureAll; } ];
+        exclude = [ "beta" ];
+      };
+      devshellEnvNames = map (
+        m: m.name
+      ) devshellWithExclude.combinations.default.env.${system}.passthru.flakeSkillsEnv;
+    in
+    mkEvalCheck {
+      name = "aggregate-exclude-packages";
+      cond =
+        builtins.attrNames fixtureAggExclude.packages.${system} == [ "agent-skill-alpha" ]
+        && builtins.attrNames fixtureAggExcludePrefixed.packages.${system} == [ "agent-skill-px-alpha" ]
+        && builtins.attrNames fixtureAggExcludeOverlapSkills.packages.${system} == [ "agent-skill-alpha" ]
+        && builtins.attrNames fixtureCombinationExclude.packages.${system} == [ "agent-skill-alpha" ]
+        && comboEnvNames == [ "alpha" ]
+        &&
+          builtins.attrNames fixtureCombinationReusedExclude.packages.${system} == [
+            "agent-skill-alpha"
+            "agent-skill-beta"
+          ]
+        && builtins.attrNames fixtureCombinationExcludeOverlap.packages.${system} == [ "agent-skill-alpha" ]
+        && overlapEnvNames == [ "alpha" ]
+        && builtins.attrNames devshellWithExclude.packages.${system} == [ "agent-skill-alpha" ]
+        && devshellEnvNames == [ "alpha" ]
+        && builtins.attrNames fixtureAggExcludeByKey.packages.${system} == [ "agent-skill-obra-tdd" ];
+      msg = "aggregate-exclude-packages: excluded skills must be omitted from packages and combination envs.";
+    };
+
+  # Error handling: unknown skill names in per-source `exclude`, names absent
+  # from a source's `skills` allowlist, unknown names in combination top-level
+  # `exclude`, and ambiguous bare names in `exclude` must all fail evaluation.
+  aggregate-exclude-errors = mkEvalCheck {
+    name = "aggregate-exclude-errors";
+    cond =
+      (builtins.tryEval (builtins.attrNames fixtureAggExcludeUnknownSource.packages.${system})).success
+      == false
+      &&
+        (builtins.tryEval (builtins.attrNames fixtureAggExcludeNotInAllowlist.packages.${system})).success
+        == false
+      &&
+        (builtins.tryEval (builtins.attrNames fixtureCombinationExcludeUnknown.packages.${system})).success
+        == false
+      &&
+        (builtins.tryEval (builtins.attrNames fixtureAggExcludeAmbiguousBare.packages.${system})).success
+        == false;
+    msg = "aggregate-exclude-errors: unknown, out-of-allowlist, or ambiguous excluded skill names must fail eval.";
   };
 
   # A bare cherry-pick of a name that resolves to two distinct packages

@@ -10,7 +10,7 @@
 # marketplace helpers for the per-source plumbing.
 {
   nixpkgs,
-  # [ { source; skills ? null; prefix ? null; } ]
+  # [ { source; skills ? null; pack ? null; prefix ? null; exclude ? [ ]; } ]
   #   source — an upstream skill flake (has .packages.<system> / .apps).
   #   skills — null takes every skill the source exposes; a list cherry-picks
   #            by *upstream* skill name (the pre-prefix identity), or by exact
@@ -29,7 +29,16 @@
   #   prefix — null merges the source's packages verbatim; otherwise every
   #            skill is re-prefixed (name, frontmatter, sentinel) via
   #            withNamePrefixSource and a fresh installer is built over it.
+  #   exclude — list of skill names (by *upstream* name, or exact package key)
+  #             to omit from this source after any `skills`/`pack` selection.
+  #             Unknown or ambiguous names fail evaluation so typos and renamed
+  #             skills do not silently linger.
   sources,
+  # Skill names (post-prefix installed names, or exact package keys) to omit
+  # from the union across both the optional local `skillsDir` base and every
+  # source. Unknown names fail evaluation so typos and renamed skills do not
+  # silently linger.
+  exclude ? [ ],
   # Optional local skills dir, folded in as `base` via mkAllSkillsFlake.
   skillsDir ? null,
   # Which keys count as skills in each source, and the key prefix the merged
@@ -122,6 +131,7 @@ let
       prefix ? null,
       skills ? null,
       pack ? null,
+      exclude ? [ ],
       ...
     }:
     let
@@ -215,32 +225,148 @@ let
       # select it — only the key can).
       ambiguousNames = builtins.filter (n: lib.length byUpstream.${n} > 1) (lib.attrNames byUpstream);
       availableHint = available ++ lib.concatMap (n: map (r: r.key) byUpstream.${n}) ambiguousNames;
+
+      selectedRecords =
+        if effectiveSkills == null then
+          allRecords
+        else if ambiguous != [ ] then
+          throw (
+            "mkAggregateSkillsFlake: skill name"
+            + (if lib.length ambiguous > 1 then "s are" else " is")
+            + " ambiguous in this source — "
+            + (if lib.length ambiguous > 1 then "they resolve" else "it resolves")
+            + " to multiple package keys:\n"
+            + lib.concatMapStringsSep "\n" (
+              n: "  `${n}`:\n" + lib.concatMapStringsSep "\n" (r: "    ${r.key}") byUpstream.${n}
+            ) ambiguous
+            + "\nSelect by package key instead, or source from a narrower flake "
+            + "(e.g. `?dir=pkgs/<plugin>`)."
+          )
+        else if unknown != [ ] then
+          throw (
+            "mkAggregateSkillsFlake: source ${if pack != null then "`pack` (${pack})" else "`skills`"} "
+            + "names not found: ${lib.concatStringsSep ", " unknown}. "
+            + "Available in this source: ${lib.concatStringsSep ", " availableHint}."
+          )
+        else
+          selected;
+
+      # Per-source `exclude` runs against `selectedRecords` (all source skills
+      # when no allowlist/`pack` is set, or the selected subset otherwise), so
+      # overlapping allowlist/exclude entries drop the skill and unknown/stale
+      # names fail evaluation.
+      selectedKeys = map (r: r.key) selectedRecords;
+      selectedAvailable = lib.unique (map (r: r.upstreamName) selectedRecords);
+      selectedByUpstream = lib.groupBy (r: r.upstreamName) selectedRecords;
+
+      ambiguousExclude = builtins.filter (
+        s: !(builtins.elem s selectedKeys) && lib.length (selectedByUpstream.${s} or [ ]) > 1
+      ) exclude;
+
+      unknownExclude = builtins.filter (
+        s: !(builtins.elem s selectedKeys) && !(builtins.elem s selectedAvailable)
+      ) exclude;
+
+      selectedAmbiguousNames = builtins.filter (n: lib.length selectedByUpstream.${n} > 1) (
+        lib.attrNames selectedByUpstream
+      );
+      selectedAvailableHint =
+        selectedAvailable
+        ++ lib.concatMap (n: map (r: r.key) selectedByUpstream.${n}) selectedAmbiguousNames;
+
+      afterExclude = builtins.filter (
+        r: !(builtins.elem r.key exclude || builtins.elem r.upstreamName exclude)
+      ) selectedRecords;
     in
-    if effectiveSkills == null then
-      allRecords
-    else if ambiguous != [ ] then
+    if exclude == [ ] then
+      selectedRecords
+    else if ambiguousExclude != [ ] then
       throw (
-        "mkAggregateSkillsFlake: skill name"
-        + (if lib.length ambiguous > 1 then "s are" else " is")
+        "mkAggregateSkillsFlake: excluded skill name"
+        + (if lib.length ambiguousExclude > 1 then "s are" else " is")
         + " ambiguous in this source — "
-        + (if lib.length ambiguous > 1 then "they resolve" else "it resolves")
+        + (if lib.length ambiguousExclude > 1 then "they resolve" else "it resolves")
         + " to multiple package keys:\n"
         + lib.concatMapStringsSep "\n" (
-          n: "  `${n}`:\n" + lib.concatMapStringsSep "\n" (r: "    ${r.key}") byUpstream.${n}
-        ) ambiguous
-        + "\nSelect by package key instead, or source from a narrower flake "
+          n: "  `${n}`:\n" + lib.concatMapStringsSep "\n" (r: "    ${r.key}") selectedByUpstream.${n}
+        ) ambiguousExclude
+        + "\nExclude by package key instead, or source from a narrower flake "
         + "(e.g. `?dir=pkgs/<plugin>`)."
       )
-    else if unknown != [ ] then
+    else if unknownExclude != [ ] then
       throw (
-        "mkAggregateSkillsFlake: source ${if pack != null then "`pack` (${pack})" else "`skills`"} "
-        + "names not found: ${lib.concatStringsSep ", " unknown}. "
-        + "Available in this source: ${lib.concatStringsSep ", " availableHint}."
+        "mkAggregateSkillsFlake: source `exclude` "
+        + "names not found: ${lib.concatStringsSep ", " unknownExclude}. "
+        + "Available in this source: ${lib.concatStringsSep ", " selectedAvailableHint}."
       )
     else
-      selected;
+      afterExclude;
 
-  upstreamRecordsFor = system: lib.concatMap (recordsForSource system) sources;
+  rawUpstreamRecordsFor = system: lib.concatMap (recordsForSource system) sources;
+
+  # The base's per-skill `[ { key; name; drv; } ]` records, drawn from its
+  # package set by the same `packagePrefix` filter that drops the
+  # `default` / `<name>-all` aggregate keys.
+  rawBaseRecordsFor =
+    system:
+    if base == null then
+      [ ]
+    else
+      let
+        attrs = base.packages.${system};
+        keys = internal.skillKeysWithPrefix attrs pp;
+      in
+      map (k: {
+        key = k;
+        name = attrs.${k}.passthru.flakeSkillName or (lib.removePrefix pp k);
+        drv = attrs.${k};
+      }) keys;
+
+  # Validate top-level `exclude` against every record contributed by `base`
+  # and `sources`. Matches by installed skill `name` (post-prefix) or exact
+  # package `key`. Unknown names fail evaluation so typos and renamed skills
+  # do not silently linger.
+  checkedExcludeFor =
+    system:
+    if exclude == [ ] then
+      [ ]
+    else
+      let
+        allRaw = rawBaseRecordsFor system ++ rawUpstreamRecordsFor system;
+        allKeys = map (r: r.key) allRaw;
+        allNames = lib.unique (map (r: r.name) allRaw);
+        unknown = builtins.filter (s: !(builtins.elem s allKeys) && !(builtins.elem s allNames)) exclude;
+      in
+      if unknown != [ ] then
+        throw (
+          "mkAggregateSkillsFlake '${name}': `exclude` names not found: "
+          + "${lib.concatStringsSep ", " unknown}. "
+          + "Available in this aggregate: ${lib.concatStringsSep ", " allNames}."
+        )
+      else
+        exclude;
+
+  isExcluded = ex: r: builtins.elem r.key ex || builtins.elem r.name ex;
+
+  baseRecordsFor =
+    system:
+    let
+      ex = checkedExcludeFor system;
+    in
+    if ex == [ ] then
+      rawBaseRecordsFor system
+    else
+      builtins.filter (r: !(isExcluded ex r)) (rawBaseRecordsFor system);
+
+  upstreamRecordsFor =
+    system:
+    let
+      ex = checkedExcludeFor system;
+    in
+    if ex == [ ] then
+      rawUpstreamRecordsFor system
+    else
+      builtins.filter (r: !(isExcluded ex r)) (rawUpstreamRecordsFor system);
 
   upstreamPackagesFor =
     system:
@@ -265,24 +391,6 @@ let
         }) records
       );
 
-  # The base's per-skill `[ { name; drv; } ]` records, drawn from its
-  # package set by the same `packagePrefix` filter that drops the
-  # `default` / `<name>-all` aggregate keys. Only `name` + `drv` are
-  # needed (the base package keys already merge in verbatim below).
-  baseRecordsFor =
-    system:
-    if base == null then
-      [ ]
-    else
-      let
-        attrs = base.packages.${system};
-        keys = internal.skillKeysWithPrefix attrs pp;
-      in
-      map (k: {
-        name = attrs.${k}.passthru.flakeSkillName or (lib.removePrefix pp k);
-        drv = attrs.${k};
-      }) keys;
-
   # The whole declared set: base skills + every source's skills, as the
   # `[ { name; drv; } ]` records mkInstaller / mkReconcile consume. This
   # is the union the combined installer converges the target to. Guarded so
@@ -292,7 +400,9 @@ let
     system:
     internal.assertUniqueSkillNames {
       label = "mkAggregateSkillsFlake '${name}'";
-      skills = baseRecordsFor system ++ map (r: { inherit (r) name drv; }) (upstreamRecordsFor system);
+      skills =
+        map (r: { inherit (r) name drv; }) (baseRecordsFor system)
+        ++ map (r: { inherit (r) name drv; }) (upstreamRecordsFor system);
     };
 
   # The combined install/uninstall/preview/reap/purge/reconcile family over the
@@ -366,11 +476,19 @@ let
     };
 in
 {
-  # base per-skill keys + base `default` / `<name>-all` aggregates, then
-  # every source's prefixed skill keys merged on top. Sources contribute
-  # only `packagePrefix`-keys, so the base aggregates survive the merge.
+  # base per-skill keys (minus any top-level `exclude`) + base `default` /
+  # `<name>-all` aggregates, then every source's prefixed skill keys merged on
+  # top. Sources contribute only `packagePrefix`-keys, so the base aggregates
+  # survive the merge.
   packages = forAllSystems (
-    system: (if base == null then { } else base.packages.${system}) // upstreamPackagesFor system
+    system:
+    let
+      ex = checkedExcludeFor system;
+      excludedBaseKeys = map (r: r.key) (builtins.filter (isExcluded ex) (rawBaseRecordsFor system));
+      basePkgs =
+        if base == null then { } else builtins.removeAttrs base.packages.${system} excludedBaseKeys;
+    in
+    basePkgs // upstreamPackagesFor system
   );
 
   # The combined apps over the union (base + every source). `reconcile` is
