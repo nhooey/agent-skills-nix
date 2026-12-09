@@ -51,6 +51,10 @@
   # disable, or override `budget`, `mcpReserve`, `ceiling`, `workspaceDir`,
   # `rulesFiles`, `bytesPerToken`.
   budgetCheck ? { },
+  # Path to the sub-flake's `flake.lock` (typically `./flake.lock`). When set,
+  # `checks.<system>.skill-lock` verifies that the lock file contains no
+  # duplicate skill repository nodes.
+  lockFile ? null,
   systems ? defaultSystems,
   # Injected by lib/default.nix, as in the other builders.
   provenance,
@@ -59,6 +63,7 @@
 let
   internal = import ./internal.nix { inherit nixpkgs; };
   skillBudget = import ./skill-budget.nix;
+  skillLock = import ./skill-lock.nix;
   forAllSystems = internal.forAllSystems systems;
 
   budgetCfg = {
@@ -103,7 +108,8 @@ in
   # The combination itself (re-composable source + home-manager `env`).
   combinations.default = combo;
 
-  # Startup customization token budget check for this devshell's skill set.
+  # Startup customization token budget check and optional flake.lock skill
+  # deduplication check for this devshell's skill set.
   checks = forAllSystems (
     system:
     nixpkgs.lib.optionalAttrs budgetCfg.enable {
@@ -119,6 +125,13 @@ in
           rulesFiles
           bytesPerToken
           ;
+      };
+    }
+    // nixpkgs.lib.optionalAttrs (lockFile != null) {
+      skill-lock = skillLock.mkSkillLockCheck {
+        pkgs = nixpkgs.legacyPackages.${system};
+        name = "${name}-skill-lock";
+        inherit lockFile;
       };
     }
   );

@@ -2675,4 +2675,47 @@ in
       cond = !(dsf.checks.${system} ? skill-budget);
       msg = "devshell-skills-flake-budget-off: budgetCheck.enable = false must omit checks.skill-budget";
     };
+
+  # Flake lock deduplication check: positive and negative bats cases,
+  # verification of agent-skills-nix's own flake.lock, and mkDevshellSkillsFlake
+  # lockFile wiring.
+  skill-lock-check = mkBatsCheck {
+    name = "skill-lock-check";
+    extraInputs = [ pkgs.jq ];
+    env = {
+      SKILL_LOCK_CHECK = lib.getExe self.packages.${system}.skill-lock-check;
+      REPO_FLAKE_LOCK = ./flake.lock;
+    };
+  };
+
+  skill-lock-check-self = self.lib.mkSkillLockCheck {
+    inherit pkgs;
+    name = "agent-skills-nix-skill-lock";
+    lockFile = ./flake.lock;
+  };
+
+  devshell-skills-flake-lock =
+    let
+      dsf = self.lib.mkDevshellSkillsFlake {
+        inherit nixpkgs;
+        name = "test-devshell-lock";
+        sources = [ { source = fixtureAll; } ];
+        lockFile = ./flake.lock;
+      };
+    in
+    dsf.checks.${system}.skill-lock;
+
+  devshell-skills-flake-lock-omitted =
+    let
+      dsf = self.lib.mkDevshellSkillsFlake {
+        inherit nixpkgs;
+        name = "test-devshell-lock-omitted";
+        sources = [ { source = fixtureAll; } ];
+      };
+    in
+    mkEvalCheck {
+      name = "devshell-skills-flake-lock-omitted";
+      cond = !(dsf.checks.${system} ? skill-lock);
+      msg = "devshell-skills-flake-lock-omitted: omitting lockFile must omit checks.skill-lock";
+    };
 }

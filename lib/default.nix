@@ -121,4 +121,9 @@ in
   # Startup customization token budget check helper for any skill set, skills
   # env, or skill directory, with optional workspace rules and MCP reserve.
   inherit (import ./skill-budget.nix) mkBudgetCheck;
+
+  # Flake lock deduplication check helper: fails if a flake.lock contains
+  # duplicate skill repository nodes (numeric-suffix names or duplicate
+  # owner/repo locators).
+  inherit (import ./skill-lock.nix) mkSkillLockCheck;
 }

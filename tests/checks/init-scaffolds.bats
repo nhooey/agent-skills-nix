@@ -36,10 +36,13 @@ make_repo_with_remote() {
   run_in_dir "$proj" "$INIT_APP"
   assert_success
 
-  # skills-devshell/flake.nix scaffolded with the resolved repo name.
+  # skills-devshell/flake.nix scaffolded with the resolved repo name and
+  # single agent-skills-nixpkgs root input + skill-lock check wiring.
   assert [ -f "$proj/skills-devshell/flake.nix" ]
   assert grep -qF 'name = "my-cool-repo-devshell";' "$proj/skills-devshell/flake.nix"
-  assert grep -qF 'url = "github:nhooey/agent-skills-nix";' "$proj/skills-devshell/flake.nix"
+  assert grep -qF 'url = "github:nhooey/agent-skills-nixpkgs";' "$proj/skills-devshell/flake.nix"
+  assert grep -qF 'agent-skills-nix.follows = "agent-skills-nixpkgs/agent-skills-nix";' "$proj/skills-devshell/flake.nix"
+  assert grep -qF 'lockFile = ./flake.lock;' "$proj/skills-devshell/flake.nix"
   assert grep -qF "agent-skills-nix.lib.mkDevshellSkillsFlake" "$proj/skills-devshell/flake.nix"
   # The @UPSTREAM_URL@ / @NAME@ placeholders were substituted, not left literal.
   refute grep -qF '@UPSTREAM_URL@' "$proj/skills-devshell/flake.nix"
