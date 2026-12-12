@@ -88,6 +88,7 @@
       flake = {
         lib = flakeLib;
         homeManagerModules.default = import ./home-manager-module.nix { inherit self nixpkgs; };
+        homeManagerModules.skills-catalog = ./home-manager-skills-catalog-module.nix;
         darwinModules.default = import ./darwin-module.nix { inherit self nixpkgs; };
 
         # The exposed module bundles agent-skills-nix's OWN devshell
@@ -185,6 +186,14 @@
             program = "${skillLockCheck}/bin/skill-lock-check";
             meta.description = skillLockCheck.meta.description;
           };
+
+          # Zero-Nix-eval repo-local skill catalog reconciler.
+          skillsCatalogReconcile = (import ./lib/skills-catalog.nix).mkProgram { inherit pkgs; };
+          skillsCatalogReconcileApp = {
+            type = "app";
+            program = "${skillsCatalogReconcile}/bin/agent-skills-catalog-reconcile";
+            meta.description = skillsCatalogReconcile.meta.description;
+          };
         in
         {
           # Route the two root-level cleanup apps through the same
@@ -208,6 +217,7 @@
               ${legacyName} = cliApp;
               skill-budget-check = skillBudgetCheckApp;
               skill-lock-check = skillLockCheckApp;
+              skills-catalog-reconcile = skillsCatalogReconcileApp;
             };
 
           packages.${name} = cli;
@@ -215,6 +225,7 @@
           packages.${legacyName} = cli;
           packages.skill-budget-check = skillBudgetCheck;
           packages.skill-lock-check = skillLockCheck;
+          packages.skills-catalog-reconcile = skillsCatalogReconcile;
 
           # Temporary: `agy` with the project's Nix-store skills; see
           # scripts/agy.bash.

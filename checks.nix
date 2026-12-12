@@ -236,6 +236,29 @@ let
   };
   mockDarwinHM = import ./tests/modules/mock-darwin.nix;
 
+  mockSkillsCatalogAlphaPath = "${alphaPkg}/share/agent-skills/alpha";
+  mockSkillsCatalog =
+    let
+      catalogJson = (pkgs.formats.json { }).generate "catalog.json" {
+        version = 1;
+        skills.alpha = {
+          path = "skills/alpha";
+          storePath = mockSkillsCatalogAlphaPath;
+        };
+        families.applications = [ "alpha" ];
+      };
+    in
+    pkgs.linkFarm "mock-skills-catalog" [
+      {
+        name = "catalog.json";
+        path = catalogJson;
+      }
+      {
+        name = "skills/alpha";
+        path = mockSkillsCatalogAlphaPath;
+      }
+    ];
+
   # Wraps a tests/checks/<name>.bats file as a flake check. The bats file
   # loads tests/lib/bats-helpers.bash via $BATS_HELPERS and reads its
   # inputs (store paths, app paths) from env vars passed in `env`. bats
@@ -2718,4 +2741,96 @@ in
       cond = !(dsf.checks.${system} ? skill-lock);
       msg = "devshell-skills-flake-lock-omitted: omitting lockFile must omit checks.skill-lock";
     };
+
+  # Home Manager `skills-catalog` module: eval checks (disabled + enabled),
+  # Rust unit/integration test suite (via buildRustPackage checkPhase), and
+  # end-to-end direnv stdlib hook verification.
+  home-manager-skills-catalog-disabled =
+    let
+      eval = nixpkgs.lib.evalModules {
+        specialArgs.lib = mockHomeManagerLib;
+        modules = [
+          mockHomeManager
+          self.homeManagerModules.skills-catalog
+          {
+            _module.args.pkgs = pkgs;
+            programs.agent-skills-nix.catalog.enable = false;
+          }
+        ];
+      };
+    in
+    mkEvalCheck {
+      name = "home-manager-skills-catalog-disabled";
+      cond =
+        !(eval.config.xdg.dataFile ? "agent-skills-catalog")
+        && eval.config.programs.direnv.stdlib == ""
+        && eval.config.home.packages == [ ];
+      msg = "home-manager-skills-catalog-disabled: disabled module must not set xdg.dataFile, direnv.stdlib, or home.packages";
+    };
+
+  home-manager-skills-catalog-enabled =
+    let
+      eval = nixpkgs.lib.evalModules {
+        specialArgs.lib = mockHomeManagerLib;
+        modules = [
+          mockHomeManager
+          self.homeManagerModules.skills-catalog
+          {
+            _module.args.pkgs = pkgs;
+            programs.agent-skills-nix.catalog = {
+              enable = true;
+              catalog = mockSkillsCatalog;
+            };
+          }
+        ];
+      };
+      stdlib = eval.config.programs.direnv.stdlib;
+    in
+    mkEvalCheck {
+      name = "home-manager-skills-catalog-enabled";
+      cond =
+        eval.config.xdg.dataFile."agent-skills-catalog".source == mockSkillsCatalog
+        && lib.hasInfix "use_skills()" stdlib
+        && lib.hasInfix "use_flake()" stdlib
+        && lib.hasInfix "/bin/agent-skills-catalog-reconcile" stdlib
+        && builtins.length eval.config.home.packages == 1;
+      msg = "home-manager-skills-catalog-enabled: enabled module must install catalog, package reconciler, and wire direnv stdlib";
+    };
+
+  # Builds the Rust reconciler and runs its unit + integration test suite.
+  skills-catalog-reconcile = self.packages.${system}.skills-catalog-reconcile;
+
+  # Verifies the evaluated Home Manager `programs.direnv.stdlib` snippet wraps
+  # `use_flake` idempotently (no infinite recursion when sourced twice) and
+  # reconciles `.agents/skills/` via the compiled Rust binary.
+  skills-catalog-direnv-stdlib =
+    let
+      eval = nixpkgs.lib.evalModules {
+        specialArgs.lib = mockHomeManagerLib;
+        modules = [
+          mockHomeManager
+          self.homeManagerModules.skills-catalog
+          {
+            _module.args.pkgs = pkgs;
+            programs.agent-skills-nix.catalog = {
+              enable = true;
+              catalog = mockSkillsCatalog;
+            };
+          }
+        ];
+      };
+      direnvStdlibFile = pkgs.writeText "direnv-stdlib-skills-catalog.sh" eval.config.programs.direnv.stdlib;
+    in
+    pkgs.runCommand "skills-catalog-direnv-stdlib-check"
+      {
+        nativeBuildInputs = [ pkgs.coreutils ];
+        DIRENV_STDLIB_FILE = "${direnvStdlibFile}";
+        MOCK_CATALOG = "${mockSkillsCatalog}";
+        MANIFEST_FILE = "${./tests/fixtures/skills-catalog/skills.yaml}";
+        EXPECTED_ALPHA_TARGET = mockSkillsCatalogAlphaPath;
+      }
+      ''
+        bash ${./tests/skills-catalog-direnv-stdlib.sh}
+        touch "$out"
+      '';
 }

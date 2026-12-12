@@ -13,3 +13,4 @@
 
 /.direnv/
 /.envrc.local
+/tools/skills-catalog-reconcile/target/
