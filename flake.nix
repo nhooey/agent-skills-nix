@@ -18,21 +18,6 @@
       url = "github:numtide/devshell";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    treefmt-nix = {
-      url = "github:numtide/treefmt-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    document-skills = {
-      url = "github:nhooey/document-skills";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        systems.follows = "systems";
-        flake-parts.follows = "flake-parts";
-        treefmt-nix.follows = "treefmt-nix";
-      };
-    };
   };
 
   outputs =
@@ -68,27 +53,33 @@
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = import systems;
 
-      # Dogfood the exposed dev-shell module: it provides the motd, the
-      # install-skills startup, and the standard + skills command lists, so
-      # this repo sets only the options block plus its own `packages`. We
-      # spread `devshellSkillsModule` (the same two
-      # pieces the exported bundle wraps) DIRECTLY here rather than importing
-      # `self.flakeModules.devshellSkills`: referencing `self`'s outputs from
-      # inside the flake's own `imports` is an infinite recursion (the import
-      # graph is needed to compute `self`). Consumers, importing this flake as
-      # an input, have no such cycle and use the single bundled module. Both
-      # this dogfood and the exported bundle reference the one
-      # `devshellSkillsModule` binding (see the `let` above), so they can't
-      # drift apart.
+      # Partition development-only outputs (`checks`, `devShells`, `formatter`)
+      # into `./dev`, keeping `treefmt-nix`, `document-skills`, and
+      # `declarative-plans` out of the root `flake.lock` for downstream
+      # consumers. We spread `devshellSkillsModule` DIRECTLY into the `dev`
+      # partition rather than importing `self.flakeModules.devshellSkills`
+      # (referencing `self`'s outputs from inside `imports` would recurse).
+      # Both this dogfood site and the exported bundle reference the one
+      # `devshellSkillsModule` binding above, so they can't drift apart.
       imports = [
-        inputs.treefmt-nix.flakeModule
-      ]
-      ++ devshellSkillsModule;
+        inputs.flake-parts.flakeModules.partitions
+      ];
 
-      # Dev-shell options consumed by self.flakeModules.devshellSkills above.
-      # Defaults already target `skills-devshell/` at project scope with
-      # reconcile/purge, so only `name` differs from the stock defaults.
-      ${name}.devshellSkills.name = name;
+      partitionedAttrs = {
+        checks = "dev";
+        devShells = "dev";
+        formatter = "dev";
+      };
+
+      partitions.dev = {
+        extraInputsFlake = ./dev;
+        module = {
+          imports = [
+            ./dev/flake-module.nix
+          ]
+          ++ devshellSkillsModule;
+        };
+      };
 
       # System-independent outputs: the library, the activation modules, and
       # the flake-parts dev-shell module consumers import in place of
@@ -174,15 +165,7 @@
             meta.description = cli.meta.description;
           };
 
-          # bats + the assertion/file/support helper libraries — the same set
-          # checks.nix builds, so contributors can run the suite by hand.
-          batsWith = pkgs.bats.withLibraries (p: [
-            p.bats-support
-            p.bats-assert
-            p.bats-file
-          ]);
-
-          # The repository's own tools (scripts/), on the dev shell's PATH.
+          # The repository's own tools (scripts/), used for `packages.agy`.
           tools = import ./scripts { inherit pkgs; };
 
           # Startup customization token budget checker, exposed as both a
@@ -236,44 +219,6 @@
           # Temporary: `agy` with the project's Nix-store skills; see
           # scripts/agy.bash.
           packages.agy = tools.agy;
-
-          checks = import ./checks.nix { inherit self nixpkgs system; };
-
-          treefmt = {
-            projectRootFile = "flake.nix";
-            programs.nixfmt.enable = true;
-            programs.shfmt.enable = true;
-            settings.formatter.markdown-sentence-per-line = {
-              command = pkgs.lib.getExe inputs.document-skills.packages.${system}.markdown-sentence-per-line;
-              includes = [ "*.md" ];
-              # Test fixtures include intentional CRLF and malformed frontmatter.
-              excludes = [ "tests/**" ];
-            };
-            settings.global.excludes = [
-              ".agents/**" # vendored third-party skills — not ours to reformat
-              ".claude/**" # the link to .agents/skills, and other agent config
-              "*.bats" # bats `@test` syntax isn't valid sh; shfmt would choke
-            ];
-          };
-
-          # The motd, install-skills startup, and standard + skills command
-          # lists come from the dev-shell module (imported above); this repo
-          # adds only its own tool `packages`. devshell `packages` is a list
-          # option, so these concatenate onto whatever the module contributes.
-          devshells.default.packages = [
-            batsWith
-            pkgs.coreutils
-            pkgs.findutils
-            pkgs.git
-            pkgs.jq
-          ];
-          devshells.default.commands = [
-            {
-              category = "ci";
-              package = tools.flake-checks;
-              help = "List the flake's checks and build chosen ones (list | run <name>... | all)";
-            }
-          ];
         };
     };
 }
