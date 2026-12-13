@@ -11,12 +11,6 @@ in
     inputs.treefmt-nix.flakeModule
   ];
 
-  # Dev-shell options consumed by `devshellSkillsModule` (imported alongside
-  # this module in the `dev` partition). Defaults already target
-  # `skills-devshell/` at project scope with reconcile/purge, so only `name`
-  # differs from the stock defaults.
-  ${name}.devshellSkills.name = name;
-
   perSystem =
     { pkgs, system, ... }:
     let
@@ -77,25 +71,42 @@ in
         ];
       };
 
-      # The motd, install-skills startup, and standard + skills command
-      # lists come from the dev-shell module (imported in the `dev` partition);
-      # this repo adds only its own tool `packages`. devshell `packages` is a
-      # list option, so these concatenate onto whatever the module contributes.
-      devshells.default.packages = [
-        batsWith
-        plansPkg
-        pkgs.babashka
-        pkgs.coreutils
-        pkgs.findutils
-        pkgs.git
-        pkgs.jq
-      ];
-      devshells.default.commands = [
-        {
-          category = "ci";
-          package = tools.flake-checks;
-          help = "List the flake's checks and build chosen ones (list | run <name>... | all)";
-        }
-      ];
+      devshells.default = {
+        inherit name;
+        packages = [
+          batsWith
+          plansPkg
+          pkgs.babashka
+          pkgs.coreutils
+          pkgs.findutils
+          pkgs.git
+          pkgs.jq
+        ];
+        commands = [
+          {
+            category = "ci";
+            name = "check";
+            help = "Run all flake checks";
+            command = "nix flake check";
+          }
+          {
+            category = "ci";
+            package = tools.flake-checks;
+            help = "List the flake's checks and build chosen ones (list | run <name>... | all)";
+          }
+          {
+            category = "dev";
+            name = "fmt";
+            help = "Format repository files with treefmt";
+            command = "nix fmt";
+          }
+          {
+            category = "maintenance";
+            name = "update-flake";
+            help = "Update root flake.lock inputs";
+            command = "nix flake update";
+          }
+        ];
+      };
     };
 }

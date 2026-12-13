@@ -1896,7 +1896,25 @@ in
   # wiring with no hand-roll.
   devshell-skills-flake-module =
     let
-      shell = self.devShells.${system}.default.config;
+      shell =
+        (self.inputs.flake-parts.lib.mkFlake
+          {
+            inputs = self.inputs // {
+              self = {
+                outPath = ./tests/fixtures;
+                inputs = self.inputs;
+              };
+            };
+          }
+          {
+            systems = [ system ];
+            imports = [
+              self.inputs.devshell.flakeModule
+              ./lib/devshell-skills-flake-module.nix
+            ];
+            agent-skills-nix.devshellSkills.name = "agent-skills-nix";
+          }
+        ).devShells.${system}.default.config;
       cmds = shell.commands;
       hasCmd = cat: nm: lib.any (c: c.category == cat && c.name == nm) cmds;
       cmdText = nm: (lib.findFirst (c: c.name == nm) { command = ""; } cmds).command;
@@ -1928,7 +1946,7 @@ in
         && lib.hasInfix "reconcile" startup
         && lib.hasInfix "--scope=project" startup;
       msg =
-        "devshell-skills-flake-module: the dogfooded devShell must carry the "
+        "devshell-skills-flake-module: the exported devshellSkills module must carry the "
         + "ci/dev/maintenance trio (check/fmt/update-flake), the three skills "
         + "commands (reap-skills/reconcile-skills/update-skills-devshell), with "
         + "reconcile-skills and update-skills-devshell reconciling at "
@@ -1944,7 +1962,25 @@ in
   # checkout it runs in.
   devshell-skills-flake-module-roots-check-dependencies =
     let
-      shell = self.devShells.${system}.default.config;
+      shell =
+        (self.inputs.flake-parts.lib.mkFlake
+          {
+            inputs = self.inputs // {
+              self = {
+                outPath = ./tests/fixtures;
+                inputs = self.inputs;
+              };
+            };
+          }
+          {
+            systems = [ system ];
+            imports = [
+              self.inputs.devshell.flakeModule
+              ./lib/devshell-skills-flake-module.nix
+            ];
+            agent-skills-nix.devshellSkills.name = "agent-skills-nix";
+          }
+        ).devShells.${system}.default.config;
       startup = shell.devshell.startup.root-check-dependencies.text or "";
       command =
         (lib.findFirst (c: c.name == "root-check-dependencies") { command = ""; } shell.commands).command;
@@ -1956,7 +1992,7 @@ in
         && lib.hasInfix "git rev-parse --show-toplevel" command
         && lib.hasInfix "/bin/root-check-dependencies --flake=\"$root\" \"$@\"" command;
       msg =
-        "devshell-skills-flake-module-roots-check-dependencies: the dogfooded devShell "
+        "devshell-skills-flake-module-roots-check-dependencies: the exported devshellSkills module "
         + "must refresh the check-dependencies root in the background on entry, and "
         + "carry a root-check-dependencies command run from the current checkout. "
         + "Got startup: ${startup}\ncommand: ${command}";
