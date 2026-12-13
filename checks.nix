@@ -263,6 +263,9 @@ let
   # loads tests/lib/bats-helpers.bash via $BATS_HELPERS and reads its
   # inputs (store paths, app paths) from env vars passed in `env`. bats
   # gives structured TAP output and real assertion diffs on failure.
+  # Runs tests within a single .bats file in parallel across NIX_BUILD_CORES
+  # using bats-core's built-in semaphore (--no-parallelize-across-files
+  # avoids requiring GNU parallel).
   mkBatsCheck =
     {
       name,
@@ -283,9 +286,63 @@ let
       )
       ''
         set -euo pipefail
-        bats --print-output-on-failure ${./tests/checks}/${name}.bats
+        jobs="''${NIX_BUILD_CORES:-1}"
+        bats_args=(--print-output-on-failure)
+        if [ "$jobs" -gt 1 ] 2>/dev/null; then
+          bats_args+=(--jobs "$jobs" --no-parallelize-across-files)
+        fi
+        bats "''${bats_args[@]}" ${./tests/checks}/${name}.bats
         touch "$out"
       '';
+
+  # Build-time substring check over generated scripts (e.g., home-manager
+  # reconcile scripts) so `nix flake check --no-build` never triggers IFD.
+  mkFileSubstringsCheck =
+    {
+      name,
+      checks,
+    }:
+    pkgs.runCommand "${name}-check"
+      {
+        nativeBuildInputs = [ pkgs.python3Minimal ];
+      }
+      (
+        lib.concatMapStringsSep "\n" (
+          c:
+          lib.escapeShellArgs (
+            [
+              "python3"
+              ./tests/lib/assert-file-substrings.py
+              "--file"
+              c.file
+            ]
+            ++ lib.concatMap (s: [
+              "--require"
+              s
+            ]) (c.require or [ ])
+            ++ lib.concatMap (s: [
+              "--forbid"
+              s
+            ]) (c.forbid or [ ])
+            ++ lib.optionals (c ? exact) [
+              "--exact"
+              c.exact
+            ]
+          )
+        ) checks
+        + "\ntouch \"$out\"\n"
+      );
+
+  # Extract the reconcile binary path from a home-manager activation script
+  # without reading it during evaluation (preserves string context for
+  # build-time checks).
+  reconcileBinOf =
+    ev:
+    let
+      data = ev.config.home.activation.agentSkillsNixReconcile.data;
+      firstLine = builtins.head (lib.splitString "\n" data);
+    in
+    builtins.head (lib.splitString " " firstLine);
 
   # A pure-evaluation check: `cond` is asserted at eval time (so a failure
   # fails `nix flake check` with `msg`), and a trivial derivation stands
@@ -1009,8 +1066,8 @@ in
   # autoDiscover flag: when `true`, packages in `home.packages` that
   # carry `passthru.isFlakeSkill` are reconciled in addition to whatever
   # is in `skills`. Default (`false`) must leave them out. The gating is
-  # observable in the skill list baked into the generated reconcile
-  # script, which we read back (IFD) and inspect.
+  # verified at build time against the generated reconcile scripts so
+  # `nix flake check --no-build` avoids IFD.
   home-manager-module-autodiscovers =
     let
       evalWith =
@@ -1036,21 +1093,7 @@ in
           ];
         };
 
-      # The activation data is now
-      # `<reconcile>/bin/... --scope=...\n<reap>/bin/... --scope=...\n`;
-      # the first line is the reconcile invocation. Read just the binary
-      # path (chopping off the args after the first space) to see which
-      # skills were baked in.
-      reconcileScript =
-        ev:
-        let
-          data = ev.config.home.activation.agentSkillsNixReconcile.data;
-          firstLine = builtins.head (lib.splitString "\n" data);
-          reconcileBin = builtins.head (lib.splitString " " firstLine);
-        in
-        builtins.readFile reconcileBin;
-
-      onScript = reconcileScript (evalWith {
+      onBin = reconcileBinOf (evalWith {
         autoDiscover = true;
         homePackages = [
           alphaPkg
@@ -1059,7 +1102,7 @@ in
         ];
         skills = [ ];
       });
-      offScript = reconcileScript (evalWith {
+      offBin = reconcileBinOf (evalWith {
         autoDiscover = false;
         homePackages = [
           alphaPkg
@@ -1068,21 +1111,29 @@ in
         skills = [ ];
       });
     in
-    mkEvalCheck {
+    mkFileSubstringsCheck {
       name = "home-manager-module-autodiscovers";
-      cond =
-        # autoDiscover = true: alpha + beta picked up from home.packages;
-        # the unrelated `hello` is filtered out.
-        lib.hasInfix ''"alpha:/nix/store/'' onScript
-        && lib.hasInfix ''"beta:/nix/store/'' onScript
-        && !(lib.hasInfix ''"hello:'' onScript)
-        # autoDiscover = false (default): empty skills list, so neither
-        # alpha nor beta is referenced.
-        && !(lib.hasInfix ''"alpha:/nix/store/'' offScript)
-        && !(lib.hasInfix ''"beta:/nix/store/'' offScript);
-      msg =
-        "home-manager-module-autodiscovers: autoDiscover gating wrong "
-        + "(alpha/beta should appear only with autoDiscover=true, never hello)";
+      checks = [
+        {
+          file = onBin;
+          # autoDiscover = true: alpha + beta picked up from home.packages;
+          # the unrelated `hello` is filtered out.
+          require = [
+            ''"alpha:/nix/store/''
+            ''"beta:/nix/store/''
+          ];
+          forbid = [ ''"hello:'' ];
+        }
+        {
+          file = offBin;
+          # autoDiscover = false (default): empty skills list, so neither
+          # alpha nor beta is referenced.
+          forbid = [
+            ''"alpha:/nix/store/''
+            ''"beta:/nix/store/''
+          ];
+        }
+      ];
     };
 
   # ──────────────────────────────────────────────────────────────
@@ -1152,17 +1203,18 @@ in
           }
         ];
       };
-      data = eval.config.home.activation.agentSkillsNixReconcile.data;
-      reconcileBin = builtins.head (lib.splitString " " (builtins.head (lib.splitString "\n" data)));
-      script = builtins.readFile reconcileBin;
     in
-    mkEvalCheck {
+    mkFileSubstringsCheck {
       name = "home-manager-module-expands-skills-env";
-      cond = lib.hasInfix ''"alpha:/nix/store/'' script && lib.hasInfix ''"beta:/nix/store/'' script;
-      msg =
-        "home-manager-module-expands-skills-env: reconcile script must "
-        + "contain per-member `name:store-path` entries for both alpha and "
-        + "beta after expansion, but at least one is missing.";
+      checks = [
+        {
+          file = reconcileBinOf eval;
+          require = [
+            ''"alpha:/nix/store/''
+            ''"beta:/nix/store/''
+          ];
+        }
+      ];
     };
 
   # ──────────────────────────────────────────────────────────────
@@ -1231,24 +1283,24 @@ in
           }
         ];
       };
-      data = eval.config.home.activation.agentSkillsNixReconcile.data;
-      reconcileBin = builtins.head (lib.splitString " " (builtins.head (lib.splitString "\n" data)));
-      script = builtins.readFile reconcileBin;
     in
-    mkEvalCheck {
+    mkFileSubstringsCheck {
       name = "with-name-prefix-home-manager-expands";
-      cond =
-        lib.hasInfix ''"superpowers-alpha:/nix/store/'' script
-        && lib.hasInfix ''"superpowers-beta:/nix/store/'' script
-        # The originals must not leak through alongside the prefixed
-        # versions — that would double-install under both names.
-        && !(lib.hasInfix ''"alpha:/nix/store/'' script)
-        && !(lib.hasInfix ''"beta:/nix/store/'' script);
-      msg =
-        "with-name-prefix-home-manager-expands: reconcile script must "
-        + "contain per-member `superpowers-{alpha,beta}:store-path` lines "
-        + "and must NOT contain the unprefixed `{alpha,beta}:store-path` "
-        + "lines, but the assertion failed.";
+      checks = [
+        {
+          file = reconcileBinOf eval;
+          require = [
+            ''"superpowers-alpha:/nix/store/''
+            ''"superpowers-beta:/nix/store/''
+          ];
+          # The originals must not leak through alongside the prefixed
+          # versions — that would double-install under both names.
+          forbid = [
+            ''"alpha:/nix/store/''
+            ''"beta:/nix/store/''
+          ];
+        }
+      ];
     };
 
   # An invalid `namePrefix` (uppercase, underscore, …) must fail eval
@@ -1972,16 +2024,24 @@ in
         checks.b
       ];
     in
-    mkEvalCheck {
+    assert lib.assertMsg
+      (
+        builtins.attrNames context == [ (builtins.unsafeDiscardStringContext listing) ]
+        && context.${builtins.unsafeDiscardStringContext listing} == { path = true; }
+      )
+      (
+        "check-dependencies-expression: the listing must carry only its own path "
+        + "as context. Got: "
+        + builtins.toJSON context
+      );
+    mkFileSubstringsCheck {
       name = "check-dependencies-expression";
-      cond =
-        builtins.readFile listing == expected
-        && builtins.attrNames context == [ (builtins.unsafeDiscardStringContext listing) ]
-        && context.${builtins.unsafeDiscardStringContext listing} == { path = true; };
-      msg =
-        "check-dependencies-expression: the listing must name each check's .drv, one "
-        + "per line, and carry only its own path as context. Got: "
-        + builtins.toJSON context;
+      checks = [
+        {
+          file = listing;
+          exact = expected;
+        }
+      ];
     };
 
   root-check-dependencies = mkBatsCheck {
