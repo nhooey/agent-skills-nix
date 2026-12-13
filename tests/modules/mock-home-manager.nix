@@ -28,6 +28,20 @@
       );
       default = { };
     };
+    xdg.dataFile = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options.source = lib.mkOption {
+            type = lib.types.unspecified;
+          };
+        }
+      );
+      default = { };
+    };
+    programs.direnv.stdlib = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+    };
     lib = lib.mkOption {
       type = lib.types.attrsOf lib.types.unspecified;
       default = { };
