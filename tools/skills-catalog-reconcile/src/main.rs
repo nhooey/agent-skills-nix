@@ -1,18 +1,12 @@
-//! Thin CLI & I/O shell for `agent-skills-catalog-reconcile`.
+//! CLI entrypoint for `agent-skills-catalog-reconcile`.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use etcetera::base_strategy::{BaseStrategy, Xdg};
 
-use agent_skills_catalog_reconcile::{
-    DesiredLink, ReconcilePlan, SkillEntry, is_deduped, parse_catalog_str, parse_manifest_str,
-    plan_reconcile, resolve_skills, validate_catalog,
+use agent_skills_catalog_reconcile::ops::{
+    ReconcileOptions, UpdateOptions, run_diff, run_reconcile, run_update, verify_catalog,
 };
 
 #[derive(Debug, Parser)]
@@ -28,7 +22,7 @@ struct Cli {
     #[arg(long, default_value = ".agents/skills.yaml")]
     manifest: PathBuf,
 
-    /// Path to catalog directory or catalog.json.
+    /// Explicit path to catalog directory or catalog.json (bypasses 3-tier resolution).
     #[arg(long)]
     catalog: Option<PathBuf>,
 
@@ -40,9 +34,29 @@ struct Cli {
     #[arg(long)]
     home_skills: Option<PathBuf>,
 
+    /// Repo-local overrides YAML path (default: .agents/skills.local.yaml).
+    #[arg(long)]
+    local_overrides: Option<PathBuf>,
+
+    /// User-level overrides YAML path (default: $XDG_CONFIG_HOME/agent-skills-nix/overrides.yaml).
+    #[arg(long)]
+    user_overrides: Option<PathBuf>,
+
     /// Validate manifest against catalog.json without mutating target directory.
     #[arg(long)]
     check: bool,
+
+    /// Allow Tier 3 remote fetch via `nix build` if no local or cached catalog matches.
+    #[arg(long, conflicts_with = "no_fetch")]
+    fetch: bool,
+
+    /// Never hit the network or run `nix build` (strictly offline Tier 1 / Tier 2 only).
+    #[arg(long)]
+    no_fetch: bool,
+
+    /// Suppress non-error warnings and informational messages.
+    #[arg(long, short = 'q')]
+    quiet: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -52,198 +66,113 @@ enum Commands {
         /// Path to the catalog derivation directory or catalog.json.
         path: PathBuf,
     },
-}
 
-fn default_catalog_dir() -> Result<PathBuf> {
-    let strategy = Xdg::new().context("unable to determine XDG base directories")?;
-    Ok(strategy.data_dir().join("agent-skills-catalog"))
-}
+    /// Audit-diff two catalog directories (or catalog.json files).
+    Diff {
+        /// Path to the old (active) catalog.
+        old: PathBuf,
+        /// Path to the new (candidate) catalog.
+        new: PathBuf,
+        /// Optional repo-local .agents/skills directory for checking user .preferences.md files.
+        #[arg(long)]
+        target: Option<PathBuf>,
+    },
 
-fn default_home_skills_dir() -> Result<PathBuf> {
-    let strategy = Xdg::new().context("unable to determine home directory")?;
-    Ok(strategy.home_dir().join(".agents").join("skills"))
-}
+    /// Audit and optionally apply a catalog update (defaults to --dry-run).
+    Update {
+        /// Build and audit the candidate catalog without swapping the active symlink (default).
+        #[arg(long, conflicts_with = "apply")]
+        dry_run: bool,
 
-fn inspect_home_skill(home_skills_dir: &Path, entry: &SkillEntry) -> bool {
-    let home_entry = home_skills_dir.join(&entry.name);
-    if !home_entry.exists() {
-        return false;
-    }
+        /// Apply the candidate catalog update after auditing.
+        #[arg(long)]
+        apply: bool,
 
-    let home_real = fs::canonicalize(&home_entry).ok();
-    let store_real = fs::canonicalize(&entry.store_path).ok();
-    if is_deduped(
-        entry,
-        store_real.as_deref(),
-        home_real.as_deref(),
-        None,
-        None,
-    ) {
-        return true;
-    }
+        /// Path to repo-local skills manifest.
+        #[arg(long, default_value = ".agents/skills.yaml")]
+        manifest: PathBuf,
 
-    let home_bytes = fs::read(home_entry.join("SKILL.md")).ok();
-    let store_bytes = fs::read(Path::new(&entry.store_path).join("SKILL.md")).ok();
-    is_deduped(
-        entry,
-        store_real.as_deref(),
-        home_real.as_deref(),
-        home_bytes.as_deref(),
-        store_bytes.as_deref(),
-    )
-}
+        /// Target directory for repo-local skill symlinks.
+        #[arg(long, default_value = ".agents/skills")]
+        target: PathBuf,
 
-fn inspect_target_dir(target_dir: &Path) -> Result<(BTreeMap<String, String>, BTreeSet<String>)> {
-    if !target_dir.is_dir() {
-        return Ok((BTreeMap::new(), BTreeSet::new()));
-    }
+        /// User-level skills directory used for single-level deduplication.
+        #[arg(long)]
+        home_skills: Option<PathBuf>,
 
-    let mut symlinks = BTreeMap::new();
-    let mut non_symlinks = BTreeSet::new();
+        /// Repo-local overrides YAML path.
+        #[arg(long)]
+        local_overrides: Option<PathBuf>,
 
-    for entry in fs::read_dir(target_dir)
-        .with_context(|| format!("failed to read target directory {}", target_dir.display()))?
-    {
-        let entry = entry.context("failed to read directory entry")?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let file_type = entry
-            .file_type()
-            .with_context(|| format!("failed to inspect {}", entry.path().display()))?;
-        if file_type.is_symlink() {
-            let link_target = fs::read_link(entry.path())
-                .with_context(|| format!("failed to readlink {}", entry.path().display()))?;
-            symlinks.insert(name, link_target.to_string_lossy().into_owned());
-        } else {
-            non_symlinks.insert(name);
-        }
-    }
+        /// User-level overrides YAML path.
+        #[arg(long)]
+        user_overrides: Option<PathBuf>,
 
-    Ok((symlinks, non_symlinks))
-}
+        /// Override current catalog path for diffing.
+        #[arg(long)]
+        current: Option<PathBuf>,
 
-fn atomic_symlink(target_dir: &Path, link: &DesiredLink) -> Result<()> {
-    let dest = target_dir.join(&link.name);
-    let tmp = target_dir.join(format!(".{}.tmp.{}", link.name, std::process::id()));
-    if fs::symlink_metadata(&tmp).is_ok() {
-        let _ = fs::remove_file(&tmp);
-    }
-    symlink(&link.target, &tmp)
-        .with_context(|| format!("failed to create symlink {}", tmp.display()))?;
-    fs::rename(&tmp, &dest)
-        .with_context(|| format!("failed to replace symlink {}", dest.display()))
-}
+        /// Pre-built candidate catalog path (skips `nix build` when provided).
+        #[arg(long)]
+        candidate: Option<PathBuf>,
 
-fn apply_plan(target_dir: &Path, plan: &ReconcilePlan) -> Result<()> {
-    if !plan.create_or_update.is_empty() {
-        fs::create_dir_all(target_dir).with_context(|| {
-            format!("failed to create target directory {}", target_dir.display())
-        })?;
-        for link in &plan.create_or_update {
-            atomic_symlink(target_dir, link)?;
-        }
-    }
+        /// Target revision to build/update to.
+        #[arg(long)]
+        rev: Option<String>,
 
-    for name in &plan.remove_symlinks {
-        let path = target_dir.join(name);
-        fs::remove_file(&path)
-            .with_context(|| format!("failed to remove stale symlink {}", path.display()))?;
-    }
-
-    for name in &plan.conflict_non_symlinks {
-        eprintln!(
-            "agent-skills-catalog-reconcile: warning: skipping '{name}': \
-             non-symlink entry already exists at {}",
-            target_dir.join(name).display()
-        );
-    }
-
-    Ok(())
-}
-
-fn verify_catalog(path: &Path) -> Result<()> {
-    let (catalog_dir, catalog_json) = if path.is_dir() {
-        (Some(path), path.join("catalog.json"))
-    } else {
-        (path.parent(), path.to_path_buf())
-    };
-    let catalog_text = fs::read_to_string(&catalog_json)
-        .with_context(|| format!("catalog not found or unreadable: {}", catalog_json.display()))?;
-    let catalog = parse_catalog_str(&catalog_text)?;
-    validate_catalog(&catalog)?;
-
-    for (name, entry) in &catalog.skills {
-        let store_skill_md = Path::new(&entry.store_path).join("SKILL.md");
-        if !store_skill_md.is_file() {
-            bail!(
-                "catalog skill '{name}' storePath missing SKILL.md: {}",
-                store_skill_md.display()
-            );
-        }
-        if let Some(dir) = catalog_dir {
-            let rel_skill_md = dir.join(&entry.path).join("SKILL.md");
-            if !rel_skill_md.is_file() {
-                bail!(
-                    "catalog skill '{name}' relative path missing SKILL.md: {}",
-                    rel_skill_md.display()
-                );
-            }
-        }
-    }
-
-    Ok(())
-}
-
-fn run(cli: Cli) -> Result<()> {
-    if let Some(Commands::VerifyCatalog { path }) = cli.command {
-        return verify_catalog(&path);
-    }
-
-    let catalog_path = match cli.catalog {
-        Some(path) => path,
-        None => default_catalog_dir()?,
-    };
-    let catalog_json = if catalog_path.is_dir() {
-        catalog_path.join("catalog.json")
-    } else {
-        catalog_path
-    };
-    let catalog_text = fs::read_to_string(&catalog_json)
-        .with_context(|| format!("catalog not found or unreadable: {}", catalog_json.display()))?;
-    let catalog = parse_catalog_str(&catalog_text)?;
-
-    let manifest_text = fs::read_to_string(&cli.manifest)
-        .with_context(|| format!("manifest not found or unreadable: {}", cli.manifest.display()))?;
-    let manifest = parse_manifest_str(&manifest_text)?;
-
-    let resolved = resolve_skills(&manifest, &catalog)?;
-
-    if cli.check {
-        return Ok(());
-    }
-
-    let home_skills = match cli.home_skills {
-        Some(path) => path,
-        None => default_home_skills_dir()?,
-    };
-    let deduped: BTreeSet<String> = resolved
-        .iter()
-        .filter(|entry| inspect_home_skill(&home_skills, entry))
-        .map(|entry| entry.name.clone())
-        .collect();
-
-    let (existing_symlinks, existing_non_symlinks) = inspect_target_dir(&cli.target)?;
-    let plan = plan_reconcile(
-        &resolved,
-        &deduped,
-        &existing_symlinks,
-        &existing_non_symlinks,
-    );
-    apply_plan(&cli.target, &plan)
+        /// Suppress non-error warnings.
+        #[arg(long, short = 'q')]
+        quiet: bool,
+    },
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    match run(cli) {
+    let result = match cli.command {
+        Some(Commands::VerifyCatalog { path }) => verify_catalog(&path),
+        Some(Commands::Diff { old, new, target }) => {
+            run_diff(&old, &new, target.as_deref()).map(|out| print!("{out}"))
+        }
+        Some(Commands::Update {
+            dry_run: _,
+            apply,
+            manifest,
+            target,
+            home_skills,
+            local_overrides,
+            user_overrides,
+            current,
+            candidate,
+            rev,
+            quiet,
+        }) => run_update(UpdateOptions {
+            manifest,
+            target,
+            home_skills,
+            local_overrides,
+            user_overrides,
+            current,
+            candidate,
+            rev,
+            apply,
+            quiet,
+        })
+        .map(|out| print!("{out}")),
+        None => run_reconcile(ReconcileOptions {
+            manifest: cli.manifest,
+            catalog: cli.catalog,
+            target: cli.target,
+            home_skills: cli.home_skills,
+            local_overrides: cli.local_overrides,
+            user_overrides: cli.user_overrides,
+            check: cli.check,
+            fetch: cli.fetch,
+            no_fetch: cli.no_fetch,
+            quiet: cli.quiet,
+        }),
+    };
+
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("agent-skills-catalog-reconcile: {err:#}");
