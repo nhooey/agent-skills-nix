@@ -2536,16 +2536,46 @@ in
     };
   };
 
-  # The checks a skill repository gets, as built for the good fixture: both
+  # The checks a skill repository gets, as built for the good fixture: all
   # pass in the sandbox.
   skill-checks-good-layout = skillCheckFixtures.good.checks.skill-layout;
   skill-checks-good-description = skillCheckFixtures.good.checks.skill-description;
+  skill-checks-good-lint = skillCheckFixtures.good.checks.skill-lint;
+
+  # Standalone Python unit & fixture tests for unified `skill-lint` and
+  # `skill-preferences-check` (precedence, missing layers, missing required
+  # keys, stale/removed keys, changed defaults, invalid values, unknown keys).
+  skill-lint-and-preferences-tests =
+    pkgs.runCommand "skill-lint-and-preferences-tests-check"
+      {
+        nativeBuildInputs = [ pkgs.python3 ];
+      }
+      ''
+        python3 -I -m unittest discover -s ${self}/tests/python -v
+        touch "$out"
+      '';
+
+  # Unified `skill-lint` CLI against the standalone passing fixture.
+  skill-lint-passing-fixture = pkgs.runCommand "skill-lint-passing-fixture-check" { } ''
+    ${lib.getExe skillChecks.programs.skill-lint} ${./tests/fixtures/skill-lint/passing/skills}
+    touch "$out"
+  '';
+
+  # `lib.mkPreferencesCheck` against the standalone active-skills, user, and
+  # project preference fixtures.
+  skill-preferences-valid-fixture = self.lib.mkPreferencesCheck {
+    inherit pkgs;
+    name = "skill-preferences-valid-fixture";
+    skillsDir = ./tests/fixtures/skill-preferences/active-skills;
+    projectDir = ./tests/fixtures/skill-preferences/project;
+    userSkillsDir = ./tests/fixtures/skill-preferences/user-skills;
+  };
 
   # Which checks each settings fixture gets: the settings fixture's
-  # `skills-dir` and `[layout] enable = false` leave it the description check
-  # alone, run on pack/; `[description] enable = false` leaves the layout
-  # check alone; a repository without a skills folder gets no check; and one
-  # whose skills folder holds only a .gitkeep gets both, which fail.
+  # `skills-dir` and `[layout] enable = false` leave it description and lint
+  # on pack/; `[description] enable = false` leaves layout and lint; a
+  # repository without a skills folder gets no check; and one whose skills
+  # folder holds only a .gitkeep gets all three, which fail.
   skill-checks-settings =
     let
       names = root: builtins.attrNames (skillChecks.forRepository root).checks;
@@ -2560,12 +2590,19 @@ in
       name = "skill-checks-settings";
       cond =
         got == {
-          settings = [ "skill-description" ];
-          description-off = [ "skill-layout" ];
+          settings = [
+            "skill-description"
+            "skill-lint"
+          ];
+          description-off = [
+            "skill-layout"
+            "skill-lint"
+          ];
           no-skills-folder = [ ];
           empty-skills-folder = [
             "skill-description"
             "skill-layout"
+            "skill-lint"
           ];
         }
         && skillCheckFixtures.settings.settings.skills-dir == "pack";

@@ -737,14 +737,18 @@ let
     mkShellApp system {
       verb = "reconcile";
       inherit appName profile skills;
-      runtimeInputs = with pkgs; [
-        coreutils
-        findutils
-        flock
-        git
-        gnugrep
-        jq
-      ];
+      runtimeInputs =
+        (with pkgs; [
+          coreutils
+          findutils
+          flock
+          git
+          gnugrep
+          jq
+        ])
+        ++ [
+          ((import ./skill-preferences.nix).mkProgram { inherit pkgs; })
+        ];
       extraEnv = ''
         upstream_url='${provenance.upstreamUrl}'
         ${formerUpstreamUrlsEnv provenance}
@@ -872,15 +876,19 @@ let
     in
     pkgs.writeShellApplication {
       name = constants.name;
-      runtimeInputs = with pkgs; [
-        coreutils
-        findutils
-        flock
-        git
-        gnugrep
-        gnused
-        jq
-      ];
+      runtimeInputs =
+        (with pkgs; [
+          coreutils
+          findutils
+          flock
+          git
+          gnugrep
+          gnused
+          jq
+        ])
+        ++ [
+          ((import ./skill-preferences.nix).mkProgram { inherit pkgs; })
+        ];
       excludeShellChecks = [
         "SC1091" # source <store-path> not followable
         "SC2154" # vars assigned by the sourced modules and reconcile.sh

@@ -126,4 +126,9 @@ in
   # duplicate skill repository nodes (numeric-suffix names or duplicate
   # owner/repo locators).
   inherit (import ./skill-lock.nix) mkSkillLockCheck;
+
+  # Schema-based preference validator check helper: validates user and project
+  # `.agents/skills/<skill>.preferences.md` files against active reconciled
+  # skills' `preferences.defaults.md` schemas.
+  inherit (import ./skill-preferences.nix) mkPreferencesCheck;
 }

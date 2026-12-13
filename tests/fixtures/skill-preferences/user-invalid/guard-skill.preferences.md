@@ -1,0 +1,4 @@
+- Tool call guard: remind
+- Strict level: 99
+- Legacy push flag: true
+- Unknown typo: foo

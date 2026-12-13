@@ -1,0 +1,2 @@
+- TOOL CALL GUARD: deny
+- Strict level: 3

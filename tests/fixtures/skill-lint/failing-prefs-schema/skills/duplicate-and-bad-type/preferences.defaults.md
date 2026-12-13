@@ -1,0 +1,5 @@
+- Mode: remind <!-- type: mode -->
+- mode: block <!-- type: mode -->
+- Level: high <!-- allowed: low, medium -->
+- Count: abc <!-- type: int -->
+- Custom: foo <!-- type: bogus -->

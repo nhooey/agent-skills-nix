@@ -163,5 +163,21 @@ sync_project_excludes
 # a declared skill differs from it.
 personal_scope_finish
 
+# Validate user and project preferences against active reconciled skill schemas,
+# flagging missing required keys, stale/removed keys, invalid values, and
+# changed defaults relative to the previous reconcile baseline.
+if command -v skill-preferences-check >/dev/null 2>&1; then
+  prefs_baseline="$target_root/.agent-skills-nix-prefs-baseline.json"
+  if ! prefs_report=$(skill-preferences-check validate \
+    --skills-dir "$target_root" \
+    --project-skills-dir "$target_root" \
+    --user-skills-dir "${HOME:+$HOME/.agents/skills}" \
+    --baseline "$prefs_baseline" \
+    --write-baseline "$prefs_baseline" \
+    --quiet-ok 2>&1); then
+    printf '%s\n' "$prefs_report" >&2
+  fi
+fi
+
 printf '\n%d declared skill(s) installed; %d stray managed entr(y/ies) swept.\n' \
   "${#linked_skills[@]}" "$swept"
