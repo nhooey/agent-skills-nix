@@ -1,5 +1,5 @@
 # Reconcile repo-local .agents/skills/ from .agents/skills.yaml using the
-# pre-built skill catalog (zero Nix evaluations).
+# pre-built skill catalog (zero Nix evaluations, strictly offline).
 use_skills() {
   local catalog_dir="${XDG_DATA_HOME:-$HOME/.local/share}/agent-skills-catalog"
   local manifest=".agents/skills.yaml"
@@ -11,8 +11,8 @@ use_skills() {
     watch_file "$catalog_dir/catalog.json"
   fi
   "@reconciler@/bin/agent-skills-catalog-reconcile" \
+    --no-fetch \
     --manifest "$manifest" \
-    --catalog "$catalog_dir" \
     --target ".agents/skills" \
     --home-skills "$HOME/.agents/skills"
 }

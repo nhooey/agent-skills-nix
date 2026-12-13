@@ -1,5 +1,5 @@
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Instant;
@@ -12,6 +12,9 @@ struct Fixture {
     catalog_dir: PathBuf,
     home_skills: PathBuf,
     repo_dir: PathBuf,
+    xdg_data: PathBuf,
+    xdg_cache: PathBuf,
+    xdg_config: PathBuf,
 }
 
 impl Fixture {
@@ -21,11 +24,17 @@ impl Fixture {
         let catalog_dir = tmp.path().join("catalog");
         let home_skills = tmp.path().join("home-skills");
         let repo_dir = tmp.path().join("repo");
+        let xdg_data = tmp.path().join("xdg-data");
+        let xdg_cache = tmp.path().join("xdg-cache");
+        let xdg_config = tmp.path().join("xdg-config");
 
         fs::create_dir_all(&store_root).unwrap();
         fs::create_dir_all(catalog_dir.join("skills")).unwrap();
         fs::create_dir_all(&home_skills).unwrap();
         fs::create_dir_all(repo_dir.join(".agents")).unwrap();
+        fs::create_dir_all(&xdg_data).unwrap();
+        fs::create_dir_all(&xdg_cache).unwrap();
+        fs::create_dir_all(&xdg_config).unwrap();
 
         let make_skill = |name: &str, body: &str| {
             let dir = store_root.join(name);
@@ -44,6 +53,8 @@ impl Fixture {
 
         let catalog_json = serde_json::json!({
             "version": 1,
+            "catalog_url": "github:nhooey/agent-skills-nixpkgs",
+            "rev": "aaaa111",
             "skills": {
                 "alpha-skill": {
                     "path": "skills/alpha-skill",
@@ -79,6 +90,9 @@ impl Fixture {
             catalog_dir,
             home_skills,
             repo_dir,
+            xdg_data,
+            xdg_cache,
+            xdg_config,
         }
     }
 
@@ -86,12 +100,20 @@ impl Fixture {
         env!("CARGO_BIN_EXE_agent-skills-catalog-reconcile")
     }
 
+    fn cmd(&self) -> Command {
+        let mut c = Command::new(Self::bin());
+        c.env("XDG_DATA_HOME", &self.xdg_data)
+            .env("XDG_CACHE_HOME", &self.xdg_cache)
+            .env("XDG_CONFIG_HOME", &self.xdg_config);
+        c
+    }
+
     fn write_manifest(&self, yaml: &str) {
         fs::write(self.repo_dir.join(".agents/skills.yaml"), yaml).unwrap();
     }
 
     fn run_reconcile(&self) -> Output {
-        Command::new(Self::bin())
+        self.cmd()
             .arg("--manifest")
             .arg(self.repo_dir.join(".agents/skills.yaml"))
             .arg("--catalog")
@@ -116,7 +138,7 @@ impl Fixture {
 }
 
 #[test]
-fn reconciles_single_family_and_extra_to_exact_store_path_symlinks() {
+fn reconciles_single_family_and_extra_to_exact_store_path_symlinks_and_writes_state() {
     let fx = Fixture::new();
     fx.write_manifest("family: applications\nextra:\n  - rust-hygiene-functional-style\n");
 
@@ -131,6 +153,17 @@ fn reconciles_single_family_and_extra_to_exact_store_path_symlinks() {
         );
     }
     assert!(!fx.target("gamma-skill").exists());
+
+    // State file is written with catalog_url, rev, catalog_store_path, and reconciled skills.
+    let state_text = fs::read_to_string(fx.target(".agent-skills-catalog-state.json")).unwrap();
+    let state: serde_json::Value = serde_json::from_str(&state_text).unwrap();
+    assert_eq!(state["version"], 1);
+    assert_eq!(state["catalog_url"], "github:nhooey/agent-skills-nixpkgs");
+    assert_eq!(state["rev"], "aaaa111");
+    assert_eq!(
+        state["skills"],
+        serde_json::json!(["alpha-skill", "beta-skill", "rust-hygiene-functional-style"])
+    );
 }
 
 #[test]
@@ -153,14 +186,12 @@ fn reconciles_list_of_families_without_duplicates() {
 #[test]
 fn single_level_dedup_skips_matching_store_path_or_skill_md_bytes() {
     let fx = Fixture::new();
-    // alpha-skill matches by resolved storePath
     symlink(
         fx.store_root.join("alpha-skill"),
         fx.home_skills.join("alpha-skill"),
     )
     .unwrap();
 
-    // beta-skill is a separate directory with identical SKILL.md bytes
     fs::create_dir_all(fx.home_skills.join("beta-skill")).unwrap();
     fs::copy(
         fx.store_root.join("beta-skill/SKILL.md"),
@@ -168,7 +199,6 @@ fn single_level_dedup_skips_matching_store_path_or_skill_md_bytes() {
     )
     .unwrap();
 
-    // gamma-skill exists in ~/.agents/skills/ with DIFFERENT SKILL.md (must NOT dedup)
     fs::create_dir_all(fx.home_skills.join("gamma-skill")).unwrap();
     fs::write(
         fx.home_skills.join("gamma-skill/SKILL.md"),
@@ -213,7 +243,7 @@ fn sweeps_stale_and_dangling_symlinks_while_preserving_non_symlink_user_files() 
 }
 
 #[test]
-fn warns_and_preserves_non_symlink_directory_on_collision() {
+fn warns_and_preserves_non_symlink_directory_on_collision_and_quiet_suppresses_warning() {
     let fx = Fixture::new();
     let local_dir = fx.target("alpha-skill");
     fs::create_dir_all(&local_dir).unwrap();
@@ -231,6 +261,26 @@ fn warns_and_preserves_non_symlink_directory_on_collision() {
     assert!(!Fixture::is_symlink(&local_dir));
     assert!(local_dir.is_dir());
     assert!(Fixture::is_symlink(&fx.target("beta-skill")));
+
+    let quiet_out = fx
+        .cmd()
+        .arg("--quiet")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--catalog")
+        .arg(&fx.catalog_dir)
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("spawn reconciler --quiet");
+    assert!(quiet_out.status.success());
+    assert!(
+        quiet_out.stderr.is_empty(),
+        "expected empty stderr with --quiet, got: {}",
+        String::from_utf8_lossy(&quiet_out.stderr)
+    );
 }
 
 #[test]
@@ -267,7 +317,8 @@ fn check_flag_validates_without_mutating_target_directory() {
     let fx = Fixture::new();
     fx.write_manifest("family: applications\n");
 
-    let out = Command::new(Fixture::bin())
+    let out = fx
+        .cmd()
         .arg("--check")
         .arg("--manifest")
         .arg(fx.repo_dir.join(".agents/skills.yaml"))
@@ -286,17 +337,17 @@ fn check_flag_validates_without_mutating_target_directory() {
 fn verify_catalog_validates_directory_and_rejects_broken_catalogs() {
     let fx = Fixture::new();
 
-    // Valid catalog directory passes
-    let ok = Command::new(Fixture::bin())
+    let ok = fx
+        .cmd()
         .arg("verify-catalog")
         .arg(&fx.catalog_dir)
         .output()
         .expect("run verify-catalog");
     assert!(ok.status.success(), "stderr: {}", String::from_utf8_lossy(&ok.stderr));
 
-    // Removing a skill's SKILL.md causes verify-catalog to fail
     fs::remove_file(fx.store_root.join("alpha-skill/SKILL.md")).unwrap();
-    let bad_md = Command::new(Fixture::bin())
+    let bad_md = fx
+        .cmd()
         .arg("verify-catalog")
         .arg(&fx.catalog_dir)
         .output()
@@ -307,6 +358,271 @@ fn verify_catalog_validates_directory_and_rejects_broken_catalogs() {
         stderr.contains("alpha-skill") && stderr.contains("SKILL.md"),
         "unexpected stderr: {stderr}"
     );
+}
+
+#[test]
+fn tier1_and_tier2_offline_resolution_and_no_fetch_nudge() {
+    let fx = Fixture::new();
+    // Install Tier 1 HM catalog at $XDG_DATA_HOME/agent-skills-catalog
+    symlink(&fx.catalog_dir, fx.xdg_data.join("agent-skills-catalog")).unwrap();
+
+    // Floating manifest hits Tier 1 offline
+    fx.write_manifest("family: applications\n");
+    let t1 = fx
+        .cmd()
+        .arg("--no-fetch")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("run tier 1");
+    assert!(t1.status.success(), "stderr: {}", String::from_utf8_lossy(&t1.stderr));
+    assert!(Fixture::is_symlink(&fx.target("alpha-skill")));
+
+    // Pinned rev that doesn't match Tier 1 misses Tier 1 and fails with nudge under --no-fetch
+    fx.write_manifest("rev: bbbb222\nfamily: applications\n");
+    let miss = fx
+        .cmd()
+        .arg("--no-fetch")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("run tier miss");
+    assert!(!miss.status.success());
+    let miss_err = String::from_utf8_lossy(&miss.stderr);
+    assert!(
+        miss_err.contains("nix run github:nhooey/agent-skills-nix#reconcile"),
+        "expected contributor nudge, got: {miss_err}"
+    );
+
+    // Populate Tier 2 shared remote cache at $XDG_CACHE_HOME/agent-skills-catalog/<key>
+    let cache_dir = fx
+        .xdg_cache
+        .join("agent-skills-catalog")
+        .join("github_nhooey_agent-skills-nixpkgs@bbbb222");
+    fs::create_dir_all(cache_dir.parent().unwrap()).unwrap();
+    symlink(&fx.catalog_dir, &cache_dir).unwrap();
+
+    // Now --no-fetch hits Tier 2 offline in <50 ms!
+    let start = Instant::now();
+    let t2 = fx
+        .cmd()
+        .arg("--no-fetch")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("run tier 2");
+    let elapsed_ms = start.elapsed().as_millis();
+    assert!(t2.status.success(), "stderr: {}", String::from_utf8_lossy(&t2.stderr));
+    assert!(
+        elapsed_ms < 100,
+        "expected Tier 2 offline resolution <100 ms, got {elapsed_ms} ms"
+    );
+}
+
+#[test]
+fn exclude_overrides_from_local_and_user_config_persist_across_reconciles() {
+    let fx = Fixture::new();
+    fx.write_manifest("family:\n  - applications\n  - nix\n");
+
+    // Repo-local gitignored .agents/skills.local.yaml excludes beta-skill
+    fs::write(
+        fx.repo_dir.join(".agents/skills.local.yaml"),
+        "exclude:\n  - beta-skill\n",
+    )
+    .unwrap();
+
+    // User-level $XDG_CONFIG_HOME/agent-skills-nix/overrides.yaml excludes gamma-skill
+    fs::create_dir_all(fx.xdg_config.join("agent-skills-nix")).unwrap();
+    fs::write(
+        fx.xdg_config.join("agent-skills-nix/overrides.yaml"),
+        "exclude:\n  - gamma-skill\n  - non-existent-skill-ignored\n",
+    )
+    .unwrap();
+
+    let out = fx.run_reconcile();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+
+    assert!(Fixture::is_symlink(&fx.target("alpha-skill")));
+    assert!(!Fixture::is_symlink(&fx.target("beta-skill")));
+    assert!(!Fixture::is_symlink(&fx.target("gamma-skill")));
+}
+
+#[test]
+fn diff_and_two_step_update_audit_exec_changes_and_preference_drift() {
+    let fx = Fixture::new();
+
+    // Create candidate catalog v2 with:
+    // - modified alpha-skill SKILL.md + changed preference default + removed key + new executable script
+    // - added delta-skill with required preference key
+    // - removed gamma-skill
+    let store_v2 = fx._tmp.path().join("mock-store-v2");
+    let cat_v2 = fx._tmp.path().join("catalog-v2");
+    fs::create_dir_all(store_v2.join("alpha-skill/scripts")).unwrap();
+    fs::create_dir_all(store_v2.join("beta-skill")).unwrap();
+    fs::create_dir_all(store_v2.join("delta-skill")).unwrap();
+    fs::create_dir_all(cat_v2.join("skills")).unwrap();
+
+    // Add preferences section to v1 alpha-skill
+    fs::write(
+        fx.store_root.join("alpha-skill/SKILL.md"),
+        "---\nname: alpha-skill\n---\nOld line\n## Your preferences\n```markdown\n- Tier: 1\n- LegacyOpt: on\n```\n",
+    )
+    .unwrap();
+
+    // Write v2 alpha-skill + executable script
+    fs::write(
+        store_v2.join("alpha-skill/SKILL.md"),
+        "---\nname: alpha-skill\n---\nNew line\n## Your preferences\n```markdown\n- Tier: 2\n```\n",
+    )
+    .unwrap();
+    let script_path = store_v2.join("alpha-skill/scripts/helper.sh");
+    fs::write(&script_path, "#!/bin/sh\necho updated\n").unwrap();
+    fs::set_permissions(&script_path, fs::Permissions::from_mode(0o755)).unwrap();
+
+    fs::write(
+        store_v2.join("beta-skill/SKILL.md"),
+        "---\nname: beta-skill\n---\nBeta body\n",
+    )
+    .unwrap();
+    fs::write(
+        store_v2.join("delta-skill/SKILL.md"),
+        "---\nname: delta-skill\n---\nDelta body\n",
+    )
+    .unwrap();
+    fs::write(
+        store_v2.join("delta-skill/preferences.schema.json"),
+        r#"{"properties":{"mode":{"default":"auto"}},"required":["api_key"]}"#,
+    )
+    .unwrap();
+
+    for name in ["alpha-skill", "beta-skill", "delta-skill"] {
+        symlink(store_v2.join(name), cat_v2.join("skills").join(name)).unwrap();
+    }
+
+    let cat_v2_json = serde_json::json!({
+        "version": 1,
+        "catalog_url": "github:nhooey/agent-skills-nixpkgs",
+        "rev": "bbbb222",
+        "skills": {
+            "alpha-skill": { "path": "skills/alpha-skill", "storePath": store_v2.join("alpha-skill") },
+            "beta-skill": { "path": "skills/beta-skill", "storePath": store_v2.join("beta-skill") },
+            "delta-skill": { "path": "skills/delta-skill", "storePath": store_v2.join("delta-skill") },
+        },
+        "families": {
+            "applications": ["alpha-skill", "beta-skill", "delta-skill"],
+        },
+    });
+    fs::write(
+        cat_v2.join("catalog.json"),
+        serde_json::to_string_pretty(&cat_v2_json).unwrap(),
+    )
+    .unwrap();
+
+    // First reconcile v1 with beta-skill excluded locally
+    fx.write_manifest("family: applications\n");
+    fs::write(
+        fx.repo_dir.join(".agents/skills.local.yaml"),
+        "exclude:\n  - beta-skill\n",
+    )
+    .unwrap();
+    assert!(fx.run_reconcile().status.success());
+
+    // 1. Standalone `diff <old> <new>`
+    let diff_out = fx
+        .cmd()
+        .arg("diff")
+        .arg(&fx.catalog_dir)
+        .arg(&cat_v2)
+        .output()
+        .expect("run diff");
+    assert!(diff_out.status.success(), "stderr: {}", String::from_utf8_lossy(&diff_out.stderr));
+    let diff_stdout = String::from_utf8_lossy(&diff_out.stdout);
+    assert!(diff_stdout.contains("Commit range: aaaa111..bbbb222"));
+    assert!(diff_stdout.contains("https://github.com/nhooey/agent-skills-nixpkgs/compare/aaaa111...bbbb222"));
+    assert!(diff_stdout.contains("+ delta-skill"));
+    assert!(diff_stdout.contains("- gamma-skill"));
+    assert!(diff_stdout.contains("[EXEC] alpha-skill/scripts/helper.sh"));
+    assert!(diff_stdout.contains("default changed for 'Tier': '1' -> '2'"));
+    assert!(diff_stdout.contains("stale/removed key 'LegacyOpt'"));
+    assert!(diff_stdout.contains("missing required key 'api_key'"));
+    assert!(diff_stdout.contains("-Old line"));
+    assert!(diff_stdout.contains("+New line"));
+
+    // 2. `update --dry-run` prints audit report without swapping active symlink or .agents/skills/
+    let dry_out = fx
+        .cmd()
+        .arg("update")
+        .arg("--dry-run")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .arg("--candidate")
+        .arg(&cat_v2)
+        .output()
+        .expect("run update --dry-run");
+    assert!(dry_out.status.success(), "stderr: {}", String::from_utf8_lossy(&dry_out.stderr));
+    let dry_stdout = String::from_utf8_lossy(&dry_out.stdout);
+    assert!(dry_stdout.contains("Dry run complete"));
+    // Still pointing to v1 store path, delta-skill not installed yet
+    assert_eq!(
+        fs::read_link(fx.target("alpha-skill")).unwrap(),
+        fx.store_root.join("alpha-skill")
+    );
+    assert!(!Fixture::is_symlink(&fx.target("delta-skill")));
+
+    // 3. `update --apply` swaps cache symlink, reconciles v2, and preserves beta-skill exclude!
+    let apply_out = fx
+        .cmd()
+        .arg("update")
+        .arg("--apply")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .arg("--candidate")
+        .arg(&cat_v2)
+        .output()
+        .expect("run update --apply");
+    assert!(apply_out.status.success(), "stderr: {}", String::from_utf8_lossy(&apply_out.stderr));
+    assert_eq!(
+        fs::read_link(fx.target("alpha-skill")).unwrap(),
+        store_v2.join("alpha-skill")
+    );
+    assert!(Fixture::is_symlink(&fx.target("delta-skill")));
+    assert!(!Fixture::is_symlink(&fx.target("beta-skill")));
+
+    // Active cache symlink swapped to cat_v2
+    let active_cache = fx
+        .xdg_cache
+        .join("agent-skills-catalog")
+        .join("github_nhooey_agent-skills-nixpkgs@latest");
+    assert!(Fixture::is_symlink(&active_cache));
+    assert_eq!(
+        fs::canonicalize(&active_cache).unwrap(),
+        fs::canonicalize(&cat_v2).unwrap()
+    );
+
+    // State file updated to bbbb222
+    let state_text = fs::read_to_string(fx.target(".agent-skills-catalog-state.json")).unwrap();
+    let state: serde_json::Value = serde_json::from_str(&state_text).unwrap();
+    assert_eq!(state["rev"], "bbbb222");
 }
 
 #[test]
@@ -342,7 +658,8 @@ fn works_in_linked_git_worktree_without_touching_main_checkout() {
         worktree_dir.to_str().unwrap(),
     ]);
 
-    let out = Command::new(Fixture::bin())
+    let out = fx
+        .cmd()
         .current_dir(&worktree_dir)
         .arg("--catalog")
         .arg(&fx.catalog_dir)
@@ -364,7 +681,6 @@ fn reconciler_completes_well_under_100_ms() {
         "family:\n  - applications\n  - nix\nextra:\n  - rust-hygiene-functional-style\n",
     );
 
-    // Warm up once, then measure 5 steady-state invocations.
     assert!(fx.run_reconcile().status.success());
 
     let min_ms = (0..5)

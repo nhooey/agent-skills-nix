@@ -194,6 +194,11 @@
             program = "${skillsCatalogReconcile}/bin/agent-skills-catalog-reconcile";
             meta.description = skillsCatalogReconcile.meta.description;
           };
+          reconcileFetchApp = {
+            type = "app";
+            program = "${skillsCatalogReconcile}/bin/agent-skills-catalog-reconcile-fetch";
+            meta.description = "Fetch (if needed) and reconcile repo-local .agents/skills/ from .agents/skills.yaml.";
+          };
 
           # Unified skill linter (`Related skills` completeness and preference schemas).
           skillLint = (import ./lib/skill-checks.nix { inherit pkgs; }).programs.skill-lint;
@@ -236,6 +241,7 @@
               skill-lint = skillLintApp;
               skill-preferences-check = skillPreferencesCheckApp;
               skills-catalog-reconcile = skillsCatalogReconcileApp;
+              reconcile = reconcileFetchApp;
             };
 
           packages.${name} = cli;
