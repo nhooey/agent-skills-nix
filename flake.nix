@@ -76,8 +76,9 @@
         module = {
           imports = [
             ./dev/flake-module.nix
-          ]
-          ++ devshellSkillsModule;
+            inputs.devshell.flakeModule
+            ./lib/skill-checks-flake-module.nix
+          ];
         };
       };
 
