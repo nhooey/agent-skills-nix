@@ -487,7 +487,7 @@ anchor_links() {
   assert_output --partial "would purge GC root (install target gone): $(gc_record alpha "$TARGET_A")"
 
   hold_gc_lock
-  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=1 "$REAP_ALL_APP" \
+  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=0.2 "$REAP_ALL_APP" \
     --scope=custom --root="$TARGET_B" --gcroots-dir="$GCROOTS_DIR"
   release_gc_lock
   assert_success
@@ -509,7 +509,7 @@ anchor_links() {
   refute_output --partial "legacy, superseded"
 
   hold_gc_lock
-  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=1 "$PURGE_ALL_APP" \
+  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=0.2 "$PURGE_ALL_APP" \
     --scope=custom --root="$TARGET_A" --gcroots-dir="$GCROOTS_DIR" --yes
   release_gc_lock
   assert_success
@@ -541,7 +541,7 @@ anchor_links() {
   sp=$(gc_record_store_path alpha "$TARGET_A")
 
   hold_gc_lock
-  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=1 "$UNINSTALL_ALL_APP" \
+  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=0.2 "$UNINSTALL_ALL_APP" \
     --scope=custom --root="$TARGET_A" --gcroots-dir="$GCROOTS_DIR" alpha
   release_gc_lock
   assert_success
@@ -655,7 +655,7 @@ anchor_links() {
 @test "after one lock timeout, a run stops waiting and changes nothing more" {
   hold_gc_lock
 
-  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=1 "$INSTALL_ALL_APP" \
+  run env AGENT_SKILLS_NIX_GC_LOCK_TIMEOUT=0.2 "$INSTALL_ALL_APP" \
     --scope=custom --root="$TARGET_A" --gcroots-dir="$GCROOTS_DIR" alpha beta
   release_gc_lock
   assert_success
