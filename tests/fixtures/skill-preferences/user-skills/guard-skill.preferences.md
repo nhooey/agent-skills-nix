@@ -1,0 +1,3 @@
+- Approval owner: platform-team
+- tool call guard: off
+- Strict level: 1

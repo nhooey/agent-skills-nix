@@ -194,6 +194,22 @@
             program = "${skillsCatalogReconcile}/bin/agent-skills-catalog-reconcile";
             meta.description = skillsCatalogReconcile.meta.description;
           };
+
+          # Unified skill linter (`Related skills` completeness and preference schemas).
+          skillLint = (import ./lib/skill-checks.nix { inherit pkgs; }).programs.skill-lint;
+          skillLintApp = {
+            type = "app";
+            program = "${skillLint}/bin/skill-lint";
+            meta.description = skillLint.meta.description;
+          };
+
+          # Skill preferences resolver and schema validator against active skills.
+          skillPreferencesCheck = (import ./lib/skill-preferences.nix).mkProgram { inherit pkgs; };
+          skillPreferencesCheckApp = {
+            type = "app";
+            program = "${skillPreferencesCheck}/bin/skill-preferences-check";
+            meta.description = skillPreferencesCheck.meta.description;
+          };
         in
         {
           # Route the two root-level cleanup apps through the same
@@ -217,6 +233,8 @@
               ${legacyName} = cliApp;
               skill-budget-check = skillBudgetCheckApp;
               skill-lock-check = skillLockCheckApp;
+              skill-lint = skillLintApp;
+              skill-preferences-check = skillPreferencesCheckApp;
               skills-catalog-reconcile = skillsCatalogReconcileApp;
             };
 
@@ -225,6 +243,8 @@
           packages.${legacyName} = cli;
           packages.skill-budget-check = skillBudgetCheck;
           packages.skill-lock-check = skillLockCheck;
+          packages.skill-lint = skillLint;
+          packages.skill-preferences-check = skillPreferencesCheck;
           packages.skills-catalog-reconcile = skillsCatalogReconcile;
 
           # Temporary: `agy` with the project's Nix-store skills; see

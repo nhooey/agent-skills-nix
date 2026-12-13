@@ -46,6 +46,9 @@ awk -v newname="$skill_name" \
   -f "$normalize_frontmatter_awk" \
   SKILL.md >"$skill_dir/SKILL.md"
 chmod 644 "$skill_dir/SKILL.md"
+if [ -f preferences.defaults.md ]; then
+  install -Dm644 preferences.defaults.md "$skill_dir/preferences.defaults.md"
+fi
 for d in references scripts harness model-tiers "${extra_dirs[@]}"; do
   if [ -d "$d" ]; then
     mkdir -p "$skill_dir/$d"

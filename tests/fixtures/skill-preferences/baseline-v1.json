@@ -1,0 +1,7 @@
+{
+  "guard-skill": {
+    "Approval owner": null,
+    "Strict level": "1",
+    "Tool call guard": "remind"
+  }
+}

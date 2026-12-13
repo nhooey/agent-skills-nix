@@ -114,12 +114,31 @@ let
       };
       text = builtins.readFile ./bash/skill-description-check.sh;
     };
+    skill-lint = pkgs.stdenvNoCC.mkDerivation {
+      pname = "skill-lint";
+      version = "0.1.0";
+      src = ./python;
+      nativeBuildInputs = [ pkgs.makeWrapper ];
+      dontBuild = true;
+      installPhase = ''
+        install -Dm644 skill_lint.py "$out/lib/python/skill_lint.py"
+        install -Dm644 skill_preferences.py "$out/lib/python/skill_preferences.py"
+        makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/skill-lint" \
+          --add-flags "-I" \
+          --add-flags "$out/lib/python/skill_lint.py"
+      '';
+      meta = {
+        description = "Lint skill Related skills completeness and preference schemas.";
+        mainProgram = "skill-lint";
+      };
+    };
   };
 
   # The section of skill-checks.toml each check takes its settings from.
   sections = {
     skill-layout = "layout";
     skill-description = "description";
+    skill-lint = "lint";
   };
 
   # Everything the checks need from the repository whose root is `root`: a

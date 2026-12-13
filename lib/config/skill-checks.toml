@@ -61,3 +61,23 @@ skill-flake = false
 # Every relative link in SKILL.md outside a code block names a file inside
 # the skill's folder.
 relative-links = true
+
+# `checks.<system>.skill-lint`: Related skills completeness and preference
+# section + declared `preferences.defaults.md` schema validation.
+[lint]
+enable = true
+
+# Flag when SKILL.md mentions an umbrella skill name (from `umbrella-skills`
+# or sibling skill folders) without listing it in `## Related skills`.
+related-skills = true
+
+# Additional umbrella skill names checked by `related-skills` alongside
+# sibling skill folders in `skills-dir`.
+umbrella-skills = []
+
+# Validate that skills with preferences match the standard preferences
+# section format and ship a declared `preferences.defaults.md`.
+preferences-section = true
+
+# Validate `preferences.defaults.md` schemas and refuse unknown keys.
+preferences-schema = true

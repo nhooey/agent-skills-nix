@@ -1,0 +1,2 @@
+- Guard mode: block
+- Mystery option: 1
