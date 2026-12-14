@@ -504,6 +504,7 @@ It returns `{ packages; env; }`, all system-parametric (`env.<sys>` is the bundl
 ## Project-local skills: `.agents/skills.yaml` and `homeManagerModules.skills-catalog`
 
 Repositories declare their project-local skills in `.agents/skills.yaml` rather than maintaining a per-repo `skills-devshell/` sub-flake.
+The manifest format is defined by the versioned JSON Schema 2020-12 file [`schemas/skills.v1.schema.json`](schemas/skills.v1.schema.json) (exported as `lib.schemas.skillsManifest`), and downstream flakes can validate their manifest offline in `nix flake check` with `lib.mkSkillsManifestCheck`.
 At shell entry, `homeManagerModules.skills-catalog` wires a zero-Nix-eval direnv hook (`agent-skills-catalog-reconcile`) that reconciles `.agents/skills/` directly from the pre-built skill catalog in `${XDG_DATA_HOME:-$HOME/.local/share}/agent-skills-catalog`.
 Contributors without the Home Manager catalog installed can run `nix run github:nhooey/agent-skills-nix#reconcile` to fetch the catalog and reconcile `.agents/skills/`.
 
@@ -677,6 +678,16 @@ The home-manager / nix-darwin module options now require `scope` to be set expli
 The public surface is `lib.mkSkillFlake` and `lib.mkAllSkillsFlake`.
 Consumers should pin via `flake.lock`.
 The pre-`--scope` API (`installRoot` / `envVarOverride` / `CLAUDE_SKILLS_DIR`) is gone in this release — see [Migration from pre-scope versions](#migration-from-pre-scope-versions) for the swap.
+
+### Deprecation policy
+
+Before removing or renaming any public flake library output, NixOS/Home Manager/nix-darwin module option, or `.agents/skills.yaml` key, `agent-skills-nix` keeps a compatibility shim for at least one full bump cascade across downstream consumers:
+
+- **Flake library outputs:** legacy aliases emit `lib.warn` / `builtins.warn` while forwarding to the replacement.
+- **Module options:** retiring NixOS, Home Manager, and nix-darwin options forward via `lib.mkRenamedOptionModule` (or `constants.mkRenamedOptionModules`).
+- **`.agents/skills.yaml` keys:** retiring keys stay accepted by the reconciler and are marked `"deprecated": true` in [`schemas/skills.v1.schema.json`](schemas/skills.v1.schema.json).
+
+Shims and deprecated schema properties are deleted only after all downstream consumers have migrated and completed a full bump cascade.
 
 ## Canonical consumer
 
