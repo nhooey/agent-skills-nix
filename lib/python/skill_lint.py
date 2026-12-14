@@ -22,6 +22,11 @@ Checks every skill folder under ``<skills-dir>``:
   shown in ``SKILL.md``'s preferences section must be declared in
   ``preferences.defaults.md``, and any sibling ``<skill>.preferences.md``
   file must contain only declared keys with valid values.
+- ``router-core-invariants``: any router ``SKILL.md`` linking to
+  ``references/`` outside fenced code blocks must include an inline
+  core-invariants section (such as ``## Core invariants``) with at least
+  one bullet rule so Hop 1 delivers actionable invariants without requiring
+  a second tool turn.
 """
 
 from __future__ import annotations
@@ -54,6 +59,12 @@ HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 PREFS_FILE_REF_RE = re.compile(r"([a-z0-9]+(?:-[a-z0-9]+)*)\.preferences\.md\b")
 BANG_COMMAND_RE = re.compile(r"^!`([^`]+)`$")
+REFERENCES_LINK_RE = re.compile(r"\]\((?:\./)?references/[^)\s]+\)")
+CORE_INVARIANTS_HEADING_RE = re.compile(
+    r"\b(?:core\s+(?:local\s+)?(?:invariants|rules|non-obvious\s+\w+)|non-obvious\b)",
+    re.IGNORECASE,
+)
+BULLET_LINE_RE = re.compile(r"^\s*[-*]\s+\S")
 
 PREFERENCES_HEADINGS = frozenset(("your preferences", "preferences"))
 RELATED_SKILLS_HEADINGS = frozenset(("related skills",))
@@ -73,6 +84,7 @@ class LintSettings:
     umbrella_skills: Tuple[str, ...] = ()
     preferences_section: bool = True
     preferences_schema: bool = True
+    router_core_invariants: bool = True
 
 
 @dataclass(frozen=True)
@@ -127,6 +139,7 @@ def settings_from_dict(raw: Mapping[str, object]) -> LintSettings:
         umbrella_skills=umbrella,
         preferences_section=bool(lint_tbl.get("preferences-section", True)),
         preferences_schema=bool(lint_tbl.get("preferences-schema", True)),
+        router_core_invariants=bool(lint_tbl.get("router-core-invariants", True)),
     )
 
 
@@ -568,6 +581,59 @@ def check_preferences_schema(doc: SkillDocument) -> Tuple[LintProblem, ...]:
     return tuple(problems)
 
 
+def check_router_core_invariants(doc: SkillDocument) -> Tuple[LintProblem, ...]:
+    """Require router skills linking to ``references/`` to inline core invariants."""
+    if doc.skill_md is None:
+        return ()
+
+    body = strip_frontmatter(doc.skill_md)
+    preamble_nc, sections = parse_sections(body)
+    all_non_code = preamble_nc + tuple(
+        line for sec in sections for line in sec.non_code_lines
+    )
+
+    if not any(REFERENCES_LINK_RE.search(line) for line in all_non_code):
+        return ()
+
+    core_idx = next(
+        (
+            idx
+            for idx, sec in enumerate(sections)
+            if CORE_INVARIANTS_HEADING_RE.search(sec.title) is not None
+        ),
+        None,
+    )
+    if core_idx is None:
+        return (
+            LintProblem(
+                skill=doc.name,
+                message=(
+                    "router SKILL.md links to `references/` without an inline "
+                    "`## Core invariants` section"
+                ),
+                rule="router-core-invariants",
+            ),
+        )
+
+    span_indices = _section_span_indices(sections, core_idx)
+    span_lines = tuple(
+        line for idx in sorted(span_indices) for line in sections[idx].non_code_lines
+    )
+    if not any(BULLET_LINE_RE.match(line) for line in span_lines):
+        return (
+            LintProblem(
+                skill=doc.name,
+                message=(
+                    "router SKILL.md `## Core invariants` section contains no "
+                    "bullet rules"
+                ),
+                rule="router-core-invariants",
+            ),
+        )
+
+    return ()
+
+
 def lint_skills(
     docs: Tuple[SkillDocument, ...], settings: LintSettings
 ) -> Tuple[LintProblem, ...]:
@@ -593,6 +659,8 @@ def lint_skills(
             problems.extend(check_preferences_section(doc))
         if settings.preferences_schema:
             problems.extend(check_preferences_schema(doc))
+        if settings.router_core_invariants:
+            problems.extend(check_router_core_invariants(doc))
 
     return tuple(problems)
 

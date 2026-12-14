@@ -164,6 +164,101 @@ class TestSkillLintFixtures(unittest.TestCase):
         problems = lint.lint_skills(docs, lint.LintSettings(related_skills=False))
         self.assertEqual(problems, ())
 
+    def test_router_without_core_invariants_fails(self) -> None:
+        doc = lint.SkillDocument(
+            name="pure-router",
+            skill_md=(
+                "---\nname: pure-router\ndescription: Load when testing routing.\n---\n\n"
+                "# Pure router\n\n"
+                "## Topic references\n\n"
+                "| Topic | Ref |\n| --- | --- |\n| Alpha | [alpha](references/alpha.md) |\n"
+            ),
+        )
+        problems = lint.lint_skills((doc,), lint.LintSettings())
+        self.assertEqual(
+            [p.format_line() for p in problems],
+            [
+                "pure-router: router SKILL.md links to `references/` without an inline "
+                "`## Core invariants` section (router-core-invariants)"
+            ],
+        )
+
+    def test_router_with_empty_core_invariants_fails(self) -> None:
+        doc = lint.SkillDocument(
+            name="empty-invariants",
+            skill_md=(
+                "---\nname: empty-invariants\ndescription: Load when testing routing.\n---\n\n"
+                "# Empty invariants\n\n"
+                "## Core invariants\n\n"
+                "See the references below.\n\n"
+                "## Topics\n\n"
+                "Read [alpha](references/alpha.md).\n"
+            ),
+        )
+        problems = lint.lint_skills((doc,), lint.LintSettings())
+        self.assertEqual(
+            [p.format_line() for p in problems],
+            [
+                "empty-invariants: router SKILL.md `## Core invariants` section "
+                "contains no bullet rules (router-core-invariants)"
+            ],
+        )
+
+    def test_router_with_recognized_core_headings_passes(self) -> None:
+        headings = (
+            "## Core invariants",
+            "## Core local invariants",
+            "## Core rules",
+            "## Core non-obvious policies",
+            "## Non-obvious macOS gotchas",
+        )
+        for heading in headings:
+            doc = lint.SkillDocument(
+                name="good-router",
+                skill_md=(
+                    "---\nname: good-router\ndescription: Load when testing routing.\n---\n\n"
+                    "# Good router\n\n"
+                    f"{heading}\n\n"
+                    "- Keep one non-obvious rule inline.\n\n"
+                    "## Topics\n\n"
+                    "Read [alpha](references/alpha.md).\n"
+                ),
+            )
+            self.assertEqual(lint.lint_skills((doc,), lint.LintSettings()), (), heading)
+
+    def test_non_router_and_code_block_references_pass(self) -> None:
+        non_router = lint.SkillDocument(
+            name="leaf-skill",
+            skill_md=(
+                "---\nname: leaf-skill\ndescription: Load when testing leaf.\n---\n\n"
+                "# Leaf skill\n\nPlain body without references.\n"
+            ),
+        )
+        code_only = lint.SkillDocument(
+            name="code-only",
+            skill_md=(
+                "---\nname: code-only\ndescription: Load when testing fences.\n---\n\n"
+                "# Code only\n\n"
+                "```markdown\n[alpha](references/alpha.md)\n```\n"
+            ),
+        )
+        self.assertEqual(
+            lint.lint_skills((non_router, code_only), lint.LintSettings()), ()
+        )
+
+    def test_router_core_invariants_toggle_disables_check(self) -> None:
+        doc = lint.SkillDocument(
+            name="pure-router",
+            skill_md=(
+                "---\nname: pure-router\ndescription: Load when testing routing.\n---\n\n"
+                "# Pure router\n\nRead [alpha](references/alpha.md).\n"
+            ),
+        )
+        problems = lint.lint_skills(
+            (doc,), lint.LintSettings(router_core_invariants=False)
+        )
+        self.assertEqual(problems, ())
+
 
 if __name__ == "__main__":
     unittest.main()
