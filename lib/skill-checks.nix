@@ -1,6 +1,6 @@
-# The shared skill checks, `skill-layout` and `skill-description`, which
-# lib/skill-checks-flake-module.nix hands every flake that imports
-# `flakeModules.devshellSkills`. Each runs a script from lib/bash/ on the
+# The shared skill checks, `skill-layout`, `skill-description`, and
+# `skill-lint`, which lib/skill-checks-flake-module.nix hands every flake
+# that imports `flakeModules.skillChecks`. Each runs a script on the
 # repository's skills folder, with the settings of lib/config/skill-checks.toml
 # under the repository's own `skill-checks.toml`.
 { pkgs }:
