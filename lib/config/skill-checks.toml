@@ -81,3 +81,7 @@ preferences-section = true
 
 # Validate `preferences.defaults.md` schemas and refuse unknown keys.
 preferences-schema = true
+
+# Require router skills (SKILL.md linking to `references/`) to include an
+# inline core-invariants section with at least one bullet rule.
+router-core-invariants = true
