@@ -590,58 +590,18 @@ let
     personal_takes_precedence='${if profile.personalTakesPrecedence or false then "1" else ""}'
   '';
 
-  mkInstaller =
+  # Lineage-keyed sweep for `reap` (used by home-manager-module.nix).
+  # Removes only garbage-collected (broken) entries this lineage owns.
+  mkReap =
     system:
-    {
-      appName,
-      skills,
-      profile,
-      # Lineage provenance, for recognizing this flake's entries when a
-      # project-scope link directory is migrated. Optional so the public
-      # `lib.mkInstaller` stays provenance-free; without it, ownership
-      # falls back to the lock's `installedBy` and the GC-root convention.
-      provenance ? null,
-    }:
-    mkShellApp system {
-      verb = "install";
-      inherit appName profile skills;
-      runtimeInputs = with nixpkgs.legacyPackages.${system}; [
-        coreutils
-        flock
-        git
-        gnugrep
-        jq
-        nix
-      ];
-      extraEnv = ''
-        owner_app='${appName}'
-        upstream_url='${if provenance == null then "" else provenance.upstreamUrl}'
-        ${formerUpstreamUrlsEnv provenance}
-        ${projectLinkEnv profile}
-      '';
-      sourceModules = projectScopeModules;
-      # owner_app, upstream_url and project_link are consumed only by the
-      # sourced helpers, which shellcheck can't follow.
-      extraExcludeShellChecks = [ "SC2034" ];
-    };
-
-  # Reap + purge are the two lineage-keyed sweeps. Both carry no skill set
-  # (so they run transiently off the bare upstream flake) and share the
-  # walk in ./bash/lineage-sweep.bash, differing only in the predicate
-  # their <verb>.sh defines. Reap removes only GC-broken entries (safe
-  # maintenance); purge removes every lineage entry, live or broken (the
-  # teardown escape hatch). `sweep_label`/`sweep_verb`/`dry_run` are set in
-  # the verb script and consumed only inside the sourced sweep helper, so
-  # both opt into SC2034 the same way the installer does for `owner_app`.
-  mkLineageSweep =
-    verb: system:
     {
       appName,
       provenance,
       profile,
     }:
     mkShellApp system {
-      inherit verb appName profile;
+      verb = "reap";
+      inherit appName profile;
       runtimeInputs = with nixpkgs.legacyPackages.${system}; [
         coreutils
         findutils
@@ -657,48 +617,6 @@ let
       sourceModules = projectScopeModules ++ [ ./bash/lineage-sweep.bash ];
       extraExcludeShellChecks = [ "SC2034" ];
     };
-
-  # Prune GC roots: the one-time sweep of the per-target records and roots
-  # no install target it can find still owns, across every target at once.
-  # Takes no scope and carries no skill set, so it runs off the bare
-  # upstream flake.
-  mkPruneGcRoots =
-    system:
-    { appName, profile }:
-    mkShellApp system {
-      verb = "prune-gc-roots";
-      inherit appName profile;
-      runtimeInputs = with nixpkgs.legacyPackages.${system}; [
-        coreutils
-        findutils
-        flock
-        gnugrep
-        gnused
-      ];
-      # project_suffix comes with the shared prelude; this verb has no
-      # project scope to use it for.
-      extraExcludeShellChecks = [ "SC2034" ];
-    };
-
-  mkReap = mkLineageSweep "reap";
-
-  # Check: report each link in the target whose store path has no GC root
-  # of this target's own. Read-only and carrying no skill set, like reap,
-  # so it runs off any flake of the lineage.
-  mkCheck =
-    system:
-    { appName, profile }:
-    mkShellApp system {
-      verb = "check";
-      inherit appName profile;
-      runtimeInputs = with nixpkgs.legacyPackages.${system}; [
-        coreutils
-        findutils
-        jq
-      ];
-      sourceModules = [ ./bash/lock.bash ];
-    };
-  mkPurge = mkLineageSweep "purge";
 
   mkReconcile =
     system:
@@ -766,205 +684,10 @@ let
       extraExcludeShellChecks = [ "SC2034" ];
     };
 
-  # Uninstall: undo a prior install for one or more named skills. Removes
-  # the user-facing symlink, the target's per-user GC root, and the lock entry — the
-  # three things `mkInstaller` writes. Refuses to touch entries it can't
-  # confidently identify as managed by this lineage (sentinel `managedBy`
-  # match, or naming-convention fallback for broken-symlink case), so a
-  # user's hand-rolled `~/.claude/skills/foo` directory is safe.
-  #
-  # `defaultSkillName` is set by the single-skill wrapper (mkSkillFlake) so
-  # `nix run .#uninstall` (no args) does the obvious thing for repos with
-  # exactly one skill. Multi-skill flakes leave it empty and require the
-  # user to name what to remove.
-  mkUninstall =
-    system:
-    {
-      appName,
-      provenance,
-      profile,
-      defaultSkillName ? "",
-    }:
-    mkShellApp system {
-      verb = "uninstall";
-      inherit appName profile;
-      runtimeInputs = with nixpkgs.legacyPackages.${system}; [
-        coreutils
-        flock
-        git
-        jq
-      ];
-      extraEnv = ''
-        upstream_url='${provenance.upstreamUrl}'
-        ${formerUpstreamUrlsEnv provenance}
-        default_skill='${defaultSkillName}'
-        ${projectLinkEnv profile}
-      '';
-      sourceModules = projectScopeModules;
-      # project_link is consumed only by the sourced project-layout.bash.
-      extraExcludeShellChecks = [ "SC2034" ];
-    };
-
-  mkPreview =
-    system:
-    {
-      appName,
-      displayName,
-      skills,
-      profile,
-    }:
-    mkShellApp system {
-      verb = "preview";
-      inherit appName profile skills;
-      runtimeInputs = with nixpkgs.legacyPackages.${system}; [
-        coreutils
-        findutils
-        git
-      ];
-      extraEnv = "display_name='${displayName}'";
-    };
-
-  # Consumer-repo scaffolder behind `nix run <upstream>#init`. Unlike the
-  # install/reap/… verbs this carries no skill set, scope, or agent profile
-  # (it touches the CURRENT repo's working tree, not the agent skill dir), so
-  # it does NOT route through mkShellApp/scopePrelude — it is a plain
-  # writeShellApplication. The template files live in lib/templates/ (per the
-  # repo's keep-non-Nix-in-its-own-file convention) and reach the script as
-  # store-path env vars; the canonical upstream URL is injected so the
-  # scaffolded sub-flake points at the same lineage this lib advertises.
-  mkInit =
-    system:
-    { provenance }:
-    let
-      pkgs = nixpkgs.legacyPackages.${system};
-    in
-    pkgs.writeShellApplication {
-      name = constants.initAppName;
-      runtimeInputs = with pkgs; [
-        coreutils
-        git
-        gnused
-        gnugrep
-      ];
-      excludeShellChecks = [
-        "SC2154" # upstream_url / template paths assigned in the injected prelude
-      ];
-      text = ''
-        TOOL_NAME='${constants.name}'
-        upstream_url='${provenance.upstreamUrl}'
-        devshell_flake_template='${./templates/skills-devshell-flake.nix}'
-      ''
-      + builtins.readFile ./bash/init.sh;
-    };
-
-  # The `agent-skills-nix` command (`apply`, `sync-project`), driven by the
-  # TOML config files described in ./bash/config.bash. It carries no skill
-  # set: `sync-project` builds the configured installables at run time and
-  # hands them to the same reconcile.sh the reconcile apps use, under its
-  # own owner (`appName`), so it converges only the slice it installed.
-  # `nix` is deliberately not a runtime input: the command uses the user's
-  # own Nix, for both reading the TOML and building skills.
-  mkCli =
-    system:
-    {
-      provenance,
-      profile,
-      appName ? constants.defaultCliOwnerApp,
-    }:
-    let
-      pkgs = nixpkgs.legacyPackages.${system};
-    in
-    pkgs.writeShellApplication {
-      name = constants.name;
-      runtimeInputs =
-        (with pkgs; [
-          coreutils
-          findutils
-          flock
-          git
-          gnugrep
-          gnused
-          jq
-        ])
-        ++ [
-          ((import ./skill-preferences.nix).mkProgram { inherit pkgs; })
-        ];
-      excludeShellChecks = [
-        "SC1091" # source <store-path> not followable
-        "SC2154" # vars assigned by the sourced modules and reconcile.sh
-        "SC2034" # owner_app, upstream_url, project_link: read by sourced modules
-        "SC2016" # backticks in single-quoted printf text are literal markup
-      ];
-      meta = {
-        description = "Apply ${constants.name}'s user config and sync a repo's configured project skills.";
-        mainProgram = constants.name;
-      };
-      text =
-        scopePrelude pkgs {
-          appName = "${constants.name} sync-project";
-          inherit profile;
-        }
-        + ''
-          owner_app='${appName}'
-          upstream_url='${provenance.upstreamUrl}'
-          ${formerUpstreamUrlsEnv provenance}
-          ${projectLinkEnv profile}
-          reconcile_script='${./bash/reconcile.sh}'
-          shipped_defaults_file='${./config/defaults.toml}'
-        ''
-        + agentEnv profile
-        + lib.concatMapStringsSep "\n" (m: "source ${m}") (
-          reconcileModules
-          ++ [
-            ./bash/config.bash
-            ./bash/apply.bash
-          ]
-        )
-        + "\n"
-        + builtins.readFile ./bash/cli.sh;
-    };
-
-  # Build a flake `apps.<system>` attrset from a verb→derivation map. Each
-  # `programs.<verb>` is an already-system-applied app derivation whose binary
-  # is `<verb>-<name>`; the entry becomes `{ type = "app"; program = …; }`.
-  # `default ? false` aliases `default` to the preview program (the bare
-  # `nix run` entrypoint), matching the single-skill / aggregate builders.
-  mkAppSuite =
-    {
-      name,
-      programs,
-      default ? false,
-    }:
-    let
-      # One-line `meta.description` per verb, surfaced by `nix flake show` and
-      # `nix run … -- --help`. Keyed by program verb; an unlisted verb just
-      # gets no description (the prior behavior).
-      descriptions = {
-        install = "Install this flake's skill(s) into the agent's skill directory.";
-        uninstall = "Remove the named skill(s) this flake installed from the agent's skill directory.";
-        preview = "Show what installing this flake's skill(s) would change, without writing anything.";
-        reconcile = "Converge the agent's skill directory to exactly this flake's declared skill set.";
-        check = "Report skill links whose store path has no GC root of this install target's own.";
-        prune-gc-roots = "List, or with --delete remove, the GC roots of install targets that are gone.";
-        reap = "Remove only garbage-collected (broken) skill entries this flake's lineage owns.";
-        purge = "Remove every skill entry this flake's lineage owns, live or broken.";
-        init = "Scaffold the dev-shell skills boilerplate into the current repo.";
-      };
-      app =
-        verb: drv:
-        {
-          type = "app";
-          program = "${drv}/bin/${verb}-${name}";
-        }
-        // lib.optionalAttrs (descriptions ? ${verb}) { meta.description = descriptions.${verb}; };
-    in
-    lib.mapAttrs app programs
-    // lib.optionalAttrs default { default = app "preview" programs.preview; };
 in
 {
   inherit
     forAllSystems
-    mkAppSuite
     mkSkill
     mkRenameContext
     applyRename
@@ -974,16 +697,8 @@ in
     assertUniqueSkillNames
     defaultPackagePrefix
     discoverSkills
-    mkInstaller
-    mkUninstall
-    mkPreview
     mkReap
-    mkCheck
-    mkPruneGcRoots
-    mkPurge
     mkReconcile
-    mkInit
-    mkCli
     resolveAgentProfile
     agentProfiles
     skillKeysWithPrefix

@@ -84,13 +84,11 @@
 let
   internal = import ./internal.nix { inherit nixpkgs; };
 
-  profile = internal.resolveAgentProfile agent;
-
   forAllSystems = internal.forAllSystems systems;
 
   # Rename + namespace + key resolution in one place (shared with
   # mkAllSkillsFlake). `effective` is the skill's user-facing identity
-  # (install path, sentinel `skillName`, preview/uninstall default);
+  # (install path, sentinel `skillName`);
   # `skillName` is kept only as the pre-rename `originalSkillName`.
   naming = internal.resolveSkillNaming {
     name = skillName;
@@ -122,60 +120,8 @@ let
         provenance
         ;
     };
-
-  skillsFor = system: [
-    {
-      name = effectiveName;
-      drv = skillFor system;
-    }
-  ];
-
-  installerFor =
-    system:
-    internal.mkInstaller system {
-      appName = skillName;
-      skills = skillsFor system;
-      inherit provenance profile;
-    };
-
-  previewFor =
-    system:
-    internal.mkPreview system {
-      appName = skillName;
-      displayName = effectiveName;
-      skills = skillsFor system;
-      inherit profile;
-    };
-
-  reapFor =
-    system:
-    internal.mkReap system {
-      appName = skillName;
-      inherit provenance profile;
-    };
-
-  checkFor =
-    system:
-    internal.mkCheck system {
-      appName = skillName;
-      inherit profile;
-    };
-
-  purgeFor =
-    system:
-    internal.mkPurge system {
-      appName = skillName;
-      inherit provenance profile;
-    };
-
-  uninstallFor =
-    system:
-    internal.mkUninstall system {
-      appName = skillName;
-      defaultSkillName = effectiveName;
-      inherit provenance profile;
-    };
 in
+assert internal.resolveAgentProfile agent != null;
 {
   packages = forAllSystems (
     system:
@@ -194,22 +140,6 @@ in
     {
       default = drv;
       ${effectivePackageName} = drv;
-    }
-  );
-
-  apps = forAllSystems (
-    system:
-    internal.mkAppSuite {
-      name = skillName;
-      default = true;
-      programs = {
-        install = installerFor system;
-        uninstall = uninstallFor system;
-        preview = previewFor system;
-        reap = reapFor system;
-        check = checkFor system;
-        purge = purgeFor system;
-      };
     }
   );
 }

@@ -82,11 +82,7 @@ let
   inherit (nixpkgs) lib;
   marketplace = import ./marketplace.nix { };
   inherit (marketplace) withNamePrefixSource;
-  # Used directly (not via marketplace) for the combined app suite, since
-  # marketplace only re-exports the installer; the union needs the whole
-  # install/uninstall/preview/reap/purge/reconcile family over one skill set.
   internal = import ./internal.nix { inherit nixpkgs; };
-  profile = internal.resolveAgentProfile agent;
 
   pp = if packagePrefix == null then internal.defaultPackagePrefix else packagePrefix;
 
@@ -391,12 +387,9 @@ let
         }) records
       );
 
-  # The whole declared set: base skills + every source's skills, as the
-  # `[ { name; drv; } ]` records mkInstaller / mkReconcile consume. This
-  # is the union the combined installer converges the target to. Guarded so
-  # two skills can't resolve to the same install name (after per-source
-  # `prefix`) and clobber each other under ~/.claude/skills/<name>.
-  unionSkillsFor =
+  # Validate that two skills cannot resolve to the same install name (after
+  # per-source `prefix`) and clobber each other.
+  checkedUnionFor =
     system:
     internal.assertUniqueSkillNames {
       label = "mkAggregateSkillsFlake '${name}'";
@@ -404,77 +397,10 @@ let
         map (r: { inherit (r) name drv; }) (baseRecordsFor system)
         ++ map (r: { inherit (r) name drv; }) (upstreamRecordsFor system);
     };
-
-  # The combined install/uninstall/preview/reap/purge/reconcile family over the
-  # union, all tagged with the aggregate's `name` as their ownership
-  # `appName`. reconcile is the declarative one: it converges the target
-  # to exactly the union (install missing, update changed, sweep strays
-  # this appName owns).
-  combinedInstaller =
-    system:
-    internal.mkInstaller system {
-      appName = name;
-      skills = unionSkillsFor system;
-      inherit provenance profile;
-    };
-  combinedReconcile =
-    system:
-    let
-      skills = unionSkillsFor system;
-      names = map (s: s.name) skills;
-      unknown = lib.filter (k: !(lib.elem k names)) (lib.attrNames preferences);
-    in
-    if unknown != [ ] then
-      throw (
-        "mkAggregateSkillsFlake '${name}': preferences for "
-        + lib.concatStringsSep ", " unknown
-        + ", which the union doesn't hold. It holds: "
-        + lib.concatStringsSep ", " names
-      )
-    else
-      internal.mkReconcile system {
-        appName = name;
-        inherit
-          skills
-          provenance
-          profile
-          preferences
-          projectUpdateCommand
-          ;
-      };
-  combinedPreview =
-    system:
-    internal.mkPreview system {
-      appName = name;
-      displayName = name;
-      skills = unionSkillsFor system;
-      inherit profile;
-    };
-  combinedReap =
-    system:
-    internal.mkReap system {
-      appName = name;
-      inherit provenance profile;
-    };
-  combinedCheck =
-    system:
-    internal.mkCheck system {
-      appName = name;
-      inherit profile;
-    };
-  combinedPurge =
-    system:
-    internal.mkPurge system {
-      appName = name;
-      inherit provenance profile;
-    };
-  combinedUninstall =
-    system:
-    internal.mkUninstall system {
-      appName = name;
-      inherit provenance profile;
-    };
 in
+assert internal.resolveAgentProfile agent != null;
+assert builtins.isAttrs preferences;
+assert projectUpdateCommand == null || builtins.isString projectUpdateCommand;
 {
   # base per-skill keys (minus any top-level `exclude`) + base `default` /
   # `<name>-all` aggregates, then every source's prefixed skill keys merged on
@@ -488,31 +414,6 @@ in
       basePkgs =
         if base == null then { } else builtins.removeAttrs base.packages.${system} excludedBaseKeys;
     in
-    basePkgs // upstreamPackagesFor system
+    builtins.seq (checkedUnionFor system) (basePkgs // upstreamPackagesFor system)
   );
-
-  # The combined apps over the union (base + every source). `reconcile` is
-  # declarative — it converges the target to the full union, so a dev shell
-  # wiring `reconcileScript` removes skills a source dropped or renamed.
-  # Each app is `<verb>-${name}`.
-  apps = forAllSystems (
-    system:
-    internal.mkAppSuite {
-      inherit name;
-      programs = {
-        install = combinedInstaller system;
-        uninstall = combinedUninstall system;
-        preview = combinedPreview system;
-        reap = combinedReap system;
-        check = combinedCheck system;
-        purge = combinedPurge system;
-        reconcile = combinedReconcile system;
-      };
-    }
-  );
-
-  # The declarative dev-shell one-liner: converge the target to the union
-  # at `--scope=project`. Only reconcile removes strays, so the shell stays
-  # a pure function of the inputs.
-  reconcileScript = system: "${combinedReconcile system}/bin/reconcile-${name} --scope=project";
 }

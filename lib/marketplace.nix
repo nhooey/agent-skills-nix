@@ -18,27 +18,6 @@
 let
   withNamePrefix = import ./with-name-prefix.nix { };
 
-  # Installer over an arbitrary, already-built skill set: a public
-  # wrapper around `internal.mkInstaller` that resolves the agent profile
-  # itself.
-  mkInstaller =
-    {
-      nixpkgs,
-      system,
-      appName,
-      # [ { name; drv; } ] — already-built skills (e.g. from
-      # withNamePrefixSource, or a source's own package set).
-      skills,
-      agent ? "claude-code",
-    }:
-    let
-      internal = import ./internal.nix { inherit nixpkgs; };
-    in
-    internal.mkInstaller system {
-      inherit appName skills;
-      profile = internal.resolveAgentProfile agent;
-    };
-
   # The plural of `withNamePrefix`: prefix-wrap every skill package a source
   # flake exposes, returning `[ { name; drv; } ]` records keyed by the
   # prefixed skill name. Filtering by `packagePrefix` also drops the
@@ -76,83 +55,6 @@ let
       }
     ) keys;
 
-  # Composite of withNamePrefixSource + mkInstaller: prefix-wrap a source,
-  # then build a fresh installer over the wrapped set (the source's own
-  # installer was sealed against un-prefixed names at build time).
-  mkPrefixedInstaller =
-    {
-      nixpkgs,
-      system,
-      source,
-      namePrefix,
-      packagePrefix ? null,
-      agent ? "claude-code",
-      appName ? "agent-skills-${namePrefix}-all",
-    }:
-    mkInstaller {
-      inherit
-        nixpkgs
-        system
-        appName
-        agent
-        ;
-      skills = withNamePrefixSource {
-        inherit
-          nixpkgs
-          system
-          namePrefix
-          source
-          packagePrefix
-          ;
-      };
-    };
-
-  # The `"<installer-bin> <args>"` install string for one source — prefix
-  # or not, all skills or a subset. Independent of any devshell so a
-  # consumer can assemble its own startup script / Makefile / app.
-  installCommandFor =
-    {
-      nixpkgs,
-      system,
-      source,
-      # null → use the source's own install app verbatim. Otherwise build a
-      # fresh prefixed installer over the wrapped source.
-      prefix ? null,
-      # null → install everything the installer exposes. Otherwise the
-      # named subset.
-      skills ? null,
-      packagePrefix ? null,
-      agent ? "claude-code",
-      scope ? "project",
-    }:
-    let
-      lib = nixpkgs.lib;
-      appName = "agent-skills-${prefix}-all";
-      bin =
-        if prefix == null then
-          source.apps.${system}.install.program
-        else
-          "${
-            mkPrefixedInstaller {
-              inherit
-                nixpkgs
-                system
-                source
-                agent
-                packagePrefix
-                appName
-                ;
-              namePrefix = prefix;
-            }
-          }/bin/install-${appName}";
-      args =
-        if skills == null then
-          "--scope=${scope}"
-        else
-          "--scope=${scope} ${lib.concatStringsSep " " skills}";
-    in
-    "${bin} ${args}";
-
   # Resolve an agent profile by name (public wrapper around the internal
   # resolver) for callers who need the profile directly.
   resolveAgentProfile =
@@ -163,10 +65,7 @@ let
 in
 {
   inherit
-    mkInstaller
     withNamePrefixSource
-    mkPrefixedInstaller
-    installCommandFor
     resolveAgentProfile
     agentProfiles
     ;

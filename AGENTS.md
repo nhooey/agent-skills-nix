@@ -1,7 +1,7 @@
 # agent-skills-nix
 
-A Nix flake library that builds installable flakes from agent-skill directories (`lib.mkSkillFlake`, `lib.mkAllSkillsFlake`, the aggregate and dev-shell builders), plus the `agent-skills-nix` command and the `reap`, `check`, `purge` and `init` apps.
-The builders live in `lib/`, the shell they run in `lib/bash/`, and the Home Manager and nix-darwin modules at the root.
+A Nix flake library that builds skill packages and catalogs from agent-skill directories (`lib.mkSkillFlake`, `lib.mkAllSkillsFlake`, `lib.mkSkillsEnv`, `lib.mkAggregateSkillsFlake`, `lib.mkCombination`), plus shared skill checks (`flakeModules.skillChecks`, `skill-lint`, `skill-budget-check`, `skill-lock-check`, `skill-preferences-check`), the Rust catalog reconciler (`skills-catalog-reconcile`, `reconcile`), and the Home Manager and nix-darwin modules at the root.
+The Nix builders live in `lib/`, build/check/activation scripts in `lib/bash/` and `lib/python/`, the Rust catalog reconciler in `tools/skills-catalog-reconcile/`, and the Home Manager and nix-darwin modules at the root.
 The root flake has no skill inputs; the skills an agent uses while working here are declared in `.agents/skills.yaml` and reconciled into `.agents/skills/` via the Home Manager `skills-catalog` direnv hook or `nix run github:nhooey/agent-skills-nix#reconcile`.
 
 ## Build and test

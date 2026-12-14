@@ -114,8 +114,6 @@ let
   mkSkillsEnv = import ./mk-skills-env.nix { };
   inherit (nixpkgs) lib;
 
-  profile = internal.resolveAgentProfile agent;
-
   forAllSystems = internal.forAllSystems systems;
 
   discovered = internal.discoverSkills skillsDir;
@@ -220,60 +218,8 @@ let
       name = aggName;
       skills = map (s: s.drv) (checkedSkillSetFor system);
     };
-
-  installerFor =
-    system:
-    internal.mkInstaller system {
-      appName = aggName;
-      skills = checkedSkillSetFor system;
-      inherit provenance profile;
-    };
-
-  previewFor =
-    system:
-    internal.mkPreview system {
-      appName = aggName;
-      displayName = aggName;
-      skills = checkedSkillSetFor system;
-      inherit profile;
-    };
-
-  reapFor =
-    system:
-    internal.mkReap system {
-      appName = aggName;
-      inherit provenance profile;
-    };
-
-  checkFor =
-    system:
-    internal.mkCheck system {
-      appName = aggName;
-      inherit profile;
-    };
-
-  purgeFor =
-    system:
-    internal.mkPurge system {
-      appName = aggName;
-      inherit provenance profile;
-    };
-
-  uninstallFor =
-    system:
-    internal.mkUninstall system {
-      appName = aggName;
-      inherit provenance profile;
-    };
-
-  reconcileFor =
-    system:
-    internal.mkReconcile system {
-      appName = aggName;
-      skills = checkedSkillSetFor system;
-      inherit provenance profile;
-    };
 in
+assert internal.resolveAgentProfile agent != null;
 assert lib.assertMsg (unknownScriptInputs == [ ])
   "mkAllSkillsFlake: scriptInputs names no discovered skill: ${lib.concatStringsSep ", " unknownScriptInputs}";
 assert lib.assertMsg (unknownDescriptions == [ ])
@@ -316,28 +262,4 @@ assert lib.assertMsg (unknownLongDescriptions == [ ])
       }) (checkedSkillSetFor system)
     )
   );
-
-  apps = forAllSystems (
-    system:
-    internal.mkAppSuite {
-      name = aggName;
-      default = true;
-      programs = {
-        install = installerFor system;
-        uninstall = uninstallFor system;
-        preview = previewFor system;
-        reap = reapFor system;
-        check = checkFor system;
-        purge = purgeFor system;
-        reconcile = reconcileFor system;
-      };
-    }
-  );
-
-  # The declarative dev-shell one-liner: converge the target to this pack's
-  # declared skill set at `--scope=project`. Only reconcile removes strays, so
-  # the shell stays a pure function of the inputs. Mirrors mkAggregateSkillsFlake's
-  # `reconcileScript` so consumers can drop either into a devshell startup hook
-  # without reaching into `apps.reconcile.program` and appending the scope flag.
-  reconcileScript = system: "${reconcileFor system}/bin/reconcile-${aggName} --scope=project";
 }

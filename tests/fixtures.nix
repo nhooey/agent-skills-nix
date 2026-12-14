@@ -185,15 +185,6 @@ in
     scriptInputs.beta = pkgs: [ pkgs.hello ];
   };
 
-  # Single-skill fixture built with `agent = "codex"` so the install scope
-  # tests can assert the codex profile's `.codex/skills/` suffix is used
-  # (instead of `.claude/skills/`).
-  fixtureCodex = mkSkill {
-    skillName = "example-skill";
-    src = ./example-skill;
-    agent = "codex";
-  };
-
   # Multi-skill fixture exercising a rich `renameFn`: the derived name
   # encodes the source owner, original skill name, short git rev, and git
   # last-modified date. `source` uses fixed values so the names are
@@ -217,73 +208,6 @@ in
     };
     renameFn =
       ctx: "${ctx.source.owner}-${ctx.name}-${ctx.source.shortRev}-${ctx.source.lastModifiedCompact}";
-  };
-
-  # ── Aggregate reconcile (declarative dev-shell convergence) ──────────
-  # The combined reconcile converges a target to exactly the union of all
-  # aggregated skills. These fixtures exercise convergence (a shrinking
-  # union sweeps the dropped skill), idempotence, and coexistence (two
-  # aggregates sharing one target, each owning only its own slice).
-
-  # Full union: base example-skills-dir (alpha, beta) + a prefixed source
-  # (example-source-dir's gamma → src-gamma). appName "converge".
-  fixtureAggConvergeFull = mkAgg {
-    skillsDir = ./example-skills-dir;
-    name = "converge";
-    sources = [
-      {
-        source = mkAll {
-          skillsDir = ./example-source-dir;
-          name = "converge-src";
-        };
-        prefix = "src";
-      }
-    ];
-  };
-
-  # Same appName "converge", source dropped — the union shrinks to base
-  # (alpha, beta) only, so reconciling with it must sweep the now-stray
-  # src-gamma left by the full reconcile.
-  fixtureAggConvergeReduced = mkAgg {
-    skillsDir = ./example-skills-dir;
-    name = "converge";
-    sources = [ ];
-  };
-
-  # Preferences: appName "prefs" over alpha and beta, with alpha's
-  # preferences declared; the reduced fixture drops them, so its reconcile
-  # must sweep the link the first one made.
-  fixtureAggPreferences = mkAgg {
-    skillsDir = ./example-skills-dir;
-    name = "prefs";
-    sources = [ ];
-    preferences.alpha = "- Delete local branch: yes\n";
-  };
-  fixtureAggPreferencesDropped = mkAgg {
-    skillsDir = ./example-skills-dir;
-    name = "prefs";
-    sources = [ ];
-  };
-
-  # Coexistence: two aggregates with distinct appNames installing into one
-  # target. `aggCoexistA` owns alpha+beta (appName "coexist-a"); `aggCoexistB`
-  # owns gamma (appName "coexist-b", verbatim source, no local base). Each
-  # reconcile must sweep only its own strays and never the other's skills.
-  fixtureAggCoexistA = mkAgg {
-    skillsDir = ./example-skills-dir;
-    name = "coexist-a";
-    sources = [ ];
-  };
-  fixtureAggCoexistB = mkAgg {
-    name = "coexist-b";
-    sources = [
-      {
-        source = mkAll {
-          skillsDir = ./example-source-dir;
-          name = "coexist-b-src";
-        };
-      }
-    ];
   };
 
   # ── Aggregate cherry-pick (per-source `skills` filter) ───────────────

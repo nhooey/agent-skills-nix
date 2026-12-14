@@ -20,7 +20,6 @@ let
     fixture
     fixtureAll
     fixtureAllOwner
-    fixtureCodex
     fixtureRename
     fixtureAllRenamed
     fixtureExtraFiles
@@ -29,12 +28,6 @@ let
     fixtureExtraFilesDirSkip
     fixtureScriptInputs
     fixtureAllScriptInputs
-    fixtureAggConvergeFull
-    fixtureAggConvergeReduced
-    fixtureAggPreferences
-    fixtureAggPreferencesDropped
-    fixtureAggCoexistA
-    fixtureAggCoexistB
     fixtureAggCherryPick
     fixtureAggCherryPickPrefixed
     fixtureAggExclude
@@ -66,24 +59,8 @@ let
     p.bats-file
   ]);
 
-  # The consumer scaffolder app (no skill set — it writes the dev-shell
-  # boilerplate into whatever repo it runs in). Built straight from
-  # internal.mkInit with the lib's own provenance so the check sees the same
-  # binary `apps.init` exposes; the bats test drives it in a temp dir.
-  internal = import ./lib/internal.nix { inherit nixpkgs; };
-  initApp =
-    (internal.mkInit system { inherit (self.lib) provenance; }) + "/bin/init-agent-skills-nix";
-
-  # The `agent-skills-nix` command, as `packages.agent-skills-nix` exposes it.
-  cliApp = "${self.packages.${system}.agent-skills-nix}/bin/agent-skills-nix";
-
   # Single-skill artifacts.
   skill = fixture.packages.${system}.default;
-  installApp = fixture.apps.${system}.install.program;
-  previewApp = fixture.apps.${system}.preview.program;
-  reapSkillApp = fixture.apps.${system}.reap.program;
-  purgeSkillApp = fixture.apps.${system}.purge.program;
-  uninstallSkillApp = fixture.apps.${system}.uninstall.program;
 
   # Multi-skill artifacts.
   allSkills = fixtureAll.packages.${system}.default;
@@ -97,18 +74,6 @@ let
   renamedSkill = fixtureRename.packages.${system}.default;
   renamedAlphaName = "nhooey-alpha-0123456-20240424";
   renamedAlphaPkg = fixtureAllRenamed.packages.${system}."agent-skill-${renamedAlphaName}";
-  installAllApp = fixtureAll.apps.${system}.install.program;
-  uninstallAllApp = fixtureAll.apps.${system}.uninstall.program;
-  previewAllApp = fixtureAll.apps.${system}.preview.program;
-  reapAllApp = fixtureAll.apps.${system}.reap.program;
-  checkAllApp = fixtureAll.apps.${system}.check.program;
-  purgeAllApp = fixtureAll.apps.${system}.purge.program;
-  reconcileAllApp = fixtureAll.apps.${system}.reconcile.program;
-
-  # Codex-profile fixture: single-skill flake built with
-  # `agent = "codex"`. Used by `install-codex-profile.bats` to assert
-  # that the codex profile's `.codex/skills/` suffix is used.
-  installCodexApp = fixtureCodex.apps.${system}.install.program;
 
   # `withNamePrefix` fixtures: consumer-side prefix wrapping over a
   # pre-built single skill and a pre-built skills env. Built here (not
@@ -135,47 +100,12 @@ let
   };
 
   # ── Marketplace / aggregation artifacts ──────────────────────────────
-  # Built here (not in flake.nix) for the same reason as the withNamePrefix
-  # fixtures: the single-system helpers take per-system `nixpkgs`/`pkgs`,
-  # and checks.nix already iterates per system with `nixpkgs` in scope.
-
-  # `lib.mkInstaller` over an arbitrary [{name;drv;}] set (alpha + beta
-  # lifted straight off fixtureAll), without importing internal.nix.
-  arbitraryInstaller = self.lib.mkInstaller {
-    inherit nixpkgs system;
-    appName = "arbitrary";
-    skills = [
-      {
-        name = "alpha";
-        drv = alphaPkg;
-      }
-      {
-        name = "beta";
-        drv = betaPkg;
-      }
-    ];
-  };
-  arbitraryInstallApp = "${arbitraryInstaller}/bin/install-arbitrary";
-
   # `lib.withNamePrefixSource` over fixtureAll → src-alpha / src-beta.
   prefixedSourceSet = self.lib.withNamePrefixSource {
     inherit nixpkgs system;
     namePrefix = "src";
     source = fixtureAll;
   };
-
-  # `lib.mkPrefixedInstaller` over fixtureAll (default appName
-  # `agent-skills-src-all`).
-  prefixedInstaller = self.lib.mkPrefixedInstaller {
-    inherit nixpkgs system;
-    source = fixtureAll;
-    namePrefix = "src";
-  };
-  prefixedInstallApp = "${prefixedInstaller}/bin/install-agent-skills-src-all";
-
-  # `lib.installCommandFor` partial application — fixes nixpkgs/system.
-  installCmd = args: self.lib.installCommandFor ({ inherit nixpkgs system; } // args);
-  baseInstallProgram = fixtureAll.apps.${system}.install.program;
 
   # A second upstream "source" flake with a distinct skill name (gamma) so
   # the aggregate merge can show a verbatim non-prefixed source contributes
@@ -203,20 +133,6 @@ let
     ];
   };
   aggPkgs = agg.packages.${system};
-
-  # Aggregate reconcile (declarative convergence) artifacts. The combined
-  # reconcile converges the target to the union; these drive the
-  # convergence, idempotence, and coexistence bats checks.
-  aggConvergeFullReconcile = fixtureAggConvergeFull.apps.${system}.reconcile.program;
-  aggConvergeReducedReconcile = fixtureAggConvergeReduced.apps.${system}.reconcile.program;
-  aggCoexistAReconcile = fixtureAggCoexistA.apps.${system}.reconcile.program;
-  aggCoexistBReconcile = fixtureAggCoexistB.apps.${system}.reconcile.program;
-
-  # Aggregate cherry-pick (per-source `skills` filter): only the selected
-  # skill installs; its sibling is dropped. Drives the cherry-pick bats
-  # check across the verbatim and prefixed source arms.
-  aggCherryPickReconcile = fixtureAggCherryPick.apps.${system}.reconcile.program;
-  aggCherryPickPrefixedReconcile = fixtureAggCherryPickPrefixed.apps.${system}.reconcile.program;
 
   # The shared skill checks, and what they take from each fixture
   # repository under tests/example-skill-checks-*.
@@ -362,33 +278,12 @@ in
   # Single-skill checks (mkSkillFlake).
   # ──────────────────────────────────────────────────────────────
 
-  # The `nix run .#init` scaffolder: writing the sub-flake, idempotency,
-  # --force, --dry-run, and the no-remote dir-name fallback. Driven against
-  # the wrapped bin in a temp git dir (no nix/network in the sandbox).
-  init-scaffolds = mkBatsCheck {
-    name = "init-scaffolds";
-    extraInputs = [ pkgs.git ];
-    env.INIT_APP = initApp;
-  };
-
   # The dev shell's `flake-checks` tool: argument parsing and the nix
   # command lines it builds, read through --dry-run (no nix in the sandbox).
   flake-checks-cli = mkBatsCheck {
     name = "flake-checks-cli";
     extraInputs = [ pkgs.git ];
     env.FLAKE_CHECKS = lib.getExe (import ./scripts { inherit pkgs; }).flake-checks;
-  };
-
-  # The temporary `agy` wrapper: skills.json and --add-dir flags from the
-  # project's symlinked skills, pass-through without them, a tracked
-  # skills.json left alone, one exclude line. Runs against a stub `agy`.
-  agy-wrapper = mkBatsCheck {
-    name = "agy-wrapper";
-    extraInputs = [
-      pkgs.git
-      pkgs.jq
-    ];
-    env.AGY_WRAPPER = lib.getExe (import ./scripts { inherit pkgs; }).agy;
   };
 
   # `mkSkillFlake` exposes the skill under the prefixed key
@@ -421,43 +316,6 @@ in
     name = "example-skill-layout";
     extraInputs = [ pkgs.jq ];
     env.SKILL_ROOT = "${skill}/share/agent-skills/example-skill";
-  };
-
-  # Install obeys CLAUDE_SKILLS_DIR; creates a symlink and a GC root
-  # in the override dirs; does not write to $HOME.
-  example-skill-install-env = mkBatsCheck {
-    name = "example-skill-install-env";
-    env.INSTALL_APP = installApp;
-  };
-
-  # Preview is read-only: HOME and target_root unchanged after run.
-  example-skill-preview-readonly = mkBatsCheck {
-    name = "example-skill-preview-readonly";
-    extraInputs = [ pkgs.findutils ];
-    env.PREVIEW_APP = previewApp;
-  };
-
-  # Single-skill reap removes a broken managed entry and its GC root,
-  # keeps the live install and unmanaged entries, and is a no-op on a
-  # clean target.
-  example-skill-reap = mkBatsCheck {
-    name = "example-skill-reap";
-    extraInputs = [ pkgs.findutils ];
-    env = {
-      INSTALL_APP = installApp;
-      REAP_SKILL_APP = reapSkillApp;
-    };
-  };
-
-  # Single-skill uninstall (no args) defaults to the skill the flake
-  # was built for.
-  example-skill-uninstall-default = mkBatsCheck {
-    name = "example-skill-uninstall-default";
-    extraInputs = [ pkgs.jq ];
-    env = {
-      INSTALL_APP = installApp;
-      UNINSTALL_SKILL_APP = uninstallSkillApp;
-    };
   };
 
   # ──────────────────────────────────────────────────────────────
@@ -595,350 +453,6 @@ in
       ALPHA_PKG = alphaPkg;
       BETA_PKG = betaPkg;
     };
-  };
-
-  # Aggregate install: one symlink + one GC root per skill;
-  # $HOME untouched.
-  example-skills-dir-install-env = mkBatsCheck {
-    name = "example-skills-dir-install-env";
-    env.INSTALL_ALL_APP = installAllApp;
-  };
-
-  # Idempotency: re-running install when on-disk state already matches
-  # the declared set should be a silent no-op. Partial breakage (one
-  # symlink or one GC root removed) re-announces only what it had to
-  # rewrite.
-  example-skills-dir-install-noop = mkBatsCheck {
-    name = "example-skills-dir-install-noop";
-    env.INSTALL_ALL_APP = installAllApp;
-  };
-
-  # ──────────────────────────────────────────────────────────────
-  # Install-scope flag coverage (the 9 cases from the
-  # install-scope-required plan §1.4).
-  # ──────────────────────────────────────────────────────────────
-
-  # Covers: missing --scope, personal, project (git root, git subdir,
-  # no-marker fail), custom (with/without --root), subset install
-  # (positive + typo).
-  install-scope = mkBatsCheck {
-    name = "install-scope";
-    extraInputs = [ pkgs.git ];
-    env.INSTALL_ALL_APP = installAllApp;
-  };
-
-  # The project-scope layout: .agents/skills + the .claude/skills link +
-  # info/exclude lines (fresh, idempotent, linked worktree), and the
-  # migration of a flake-only .claude/skills directory (refused, with
-  # nothing changed, when it holds a foreign entry).
-  project-scope-layout = mkBatsCheck {
-    name = "project-scope-layout";
-    extraInputs = [
-      pkgs.git
-      pkgs.jq
-      pkgs.findutils
-    ];
-    env = {
-      ALPHA_PKG = alphaPkg;
-      INSTALL_ALL_APP = installAllApp;
-      RECONCILE_ALL_APP = reconcileAllApp;
-      UNINSTALL_ALL_APP = uninstallAllApp;
-      PURGE_ALL_APP = purgeAllApp;
-    };
-  };
-
-  # ──────────────────────────────────────────────────────────────
-  # The user config and the `agent-skills-nix` command.
-  # ──────────────────────────────────────────────────────────────
-
-  # The shipped defaults (complete, commented, unknown keys refused), TOML
-  # parsing through Nix, origin normalization, and the precedence and merge
-  # rules, against lib/bash/config.bash directly. `nix` provides
-  # `nix-instantiate`, which reads the TOML (a dummy store: no builds).
-  user-config-resolve = mkBatsCheck {
-    name = "user-config-resolve";
-    extraInputs = [
-      pkgs.jq
-      pkgs.nix
-    ];
-    env = {
-      CONSTANTS_BASH = pkgs.writeText "constants.bash" (import ./lib/constants.nix).shellVars;
-      CONFIG_BASH = ./lib/bash/config.bash;
-      DEFAULTS_TOML = ./lib/config/defaults.toml;
-    };
-  };
-
-  # `apply`: settings.json's additionalDirectories (idempotent, other keys
-  # kept, read-only and store-symlink targets refused) and the git config
-  # hook, against a temp HOME and GIT_CONFIG_GLOBAL.
-  cli-apply = mkBatsCheck {
-    name = "cli-apply";
-    extraInputs = [
-      pkgs.git
-      pkgs.jq
-      pkgs.nix
-    ];
-    env = {
-      CLI = cliApp;
-      # A JSON file in the store: alpha's sentinel.
-      STORE_FILE = "${alphaPkg}/share/agent-skills/alpha/.agent-skills-nix-managed.json";
-    };
-  };
-
-  # `sync-project`: the configured set reconciled into .agents/skills under
-  # its own owner, the skips, and `--from-hook` always exiting 0.
-  cli-sync-project = mkBatsCheck {
-    name = "cli-sync-project";
-    extraInputs = [
-      pkgs.git
-      pkgs.jq
-      pkgs.nix
-    ];
-    env = {
-      CLI = cliApp;
-      ALL_SKILLS = allSkills;
-      ALPHA_PKG = alphaPkg;
-      INSTALL_APP = installApp;
-    };
-  };
-
-  # Codex profile selection: building with `agent = "codex"` puts the
-  # install under `.codex/skills/` rather than `.claude/skills/`.
-  install-codex-profile = mkBatsCheck {
-    name = "install-codex-profile";
-    env.INSTALL_CODEX_APP = installCodexApp;
-  };
-
-  # Aggregate preview is read-only.
-  example-skills-dir-preview-readonly = mkBatsCheck {
-    name = "example-skills-dir-preview-readonly";
-    extraInputs = [ pkgs.findutils ];
-    env.PREVIEW_ALL_APP = previewAllApp;
-  };
-
-  # Reap removes a managed-but-broken entry (symlink target gone) and
-  # its matching GC root, while leaving unmanaged entries alone.
-  example-skills-dir-reap-broken = mkBatsCheck {
-    name = "example-skills-dir-reap-broken";
-    extraInputs = [ pkgs.jq ];
-    env.REAP_ALL_APP = reapAllApp;
-  };
-
-  # Single-skill purge removes the live install, its GC root and lock
-  # entry, spares unmanaged entries; --dry-run changes nothing.
-  example-skill-purge = mkBatsCheck {
-    name = "example-skill-purge";
-    extraInputs = [
-      pkgs.findutils
-      pkgs.jq
-    ];
-    env = {
-      INSTALL_APP = installApp;
-      PURGE_SKILL_APP = purgeSkillApp;
-    };
-  };
-
-  # Purge removes EVERY live lineage entry (no declared set, no names) and
-  # their GC roots + lock entries, while leaving unmanaged entries alone.
-  example-skills-dir-purge = mkBatsCheck {
-    name = "example-skills-dir-purge";
-    extraInputs = [ pkgs.jq ];
-    env = {
-      INSTALL_ALL_APP = installAllApp;
-      PURGE_ALL_APP = purgeAllApp;
-    };
-  };
-
-  # Purge --dry-run lists what would go and changes nothing; a
-  # non-interactive run without --yes/--dry-run refuses.
-  example-skills-dir-purge-dry-run = mkBatsCheck {
-    name = "example-skills-dir-purge-dry-run";
-    env = {
-      INSTALL_ALL_APP = installAllApp;
-      PURGE_ALL_APP = purgeAllApp;
-    };
-  };
-
-  # Reconcile installs the declared set AND sweeps stray managed
-  # entries while leaving unmanaged entries alone.
-  example-skills-dir-reconcile = mkBatsCheck {
-    name = "example-skills-dir-reconcile";
-    extraInputs = [ pkgs.jq ];
-    env = {
-      ALPHA_PKG = alphaPkg;
-      RECONCILE_ALL_APP = reconcileAllApp;
-    };
-  };
-
-  # Idempotency mirror of install-noop: a second reconcile with state
-  # already in sync skips the per-skill `reconciled (install): …`
-  # output; partial breakage re-announces only the broken entries.
-  example-skills-dir-reconcile-noop = mkBatsCheck {
-    name = "example-skills-dir-reconcile-noop";
-    env.RECONCILE_ALL_APP = reconcileAllApp;
-  };
-
-  # ──────────────────────────────────────────────────────────────
-  # Lock file + uninstall checks.
-  # ──────────────────────────────────────────────────────────────
-
-  # Install populates the aggregate lock with one entry per installed
-  # skill, copying provenance from the per-skill sentinel. Reap,
-  # reconcile, and uninstall all read/write the same file.
-  example-skills-dir-install-writes-lock = mkBatsCheck {
-    name = "example-skills-dir-install-writes-lock";
-    extraInputs = [ pkgs.jq ];
-    env.INSTALL_ALL_APP = installAllApp;
-  };
-
-  # Uninstall (multi-skill): removes one named entry — symlink,
-  # GC root, and lock entry — leaves the other alone.
-  example-skills-dir-uninstall = mkBatsCheck {
-    name = "example-skills-dir-uninstall";
-    extraInputs = [ pkgs.jq ];
-    env = {
-      INSTALL_ALL_APP = installAllApp;
-      UNINSTALL_ALL_APP = uninstallAllApp;
-    };
-  };
-
-  # Identical builds share one GC root and each install target keeps its
-  # own record per skill, so a root goes only with the last record using
-  # it; flat per-target roots move into records and keep working until
-  # pruned; parallel runs serialize on the layout's lock; a legacy shared
-  # root survives until a per-target record covers its store path.
-  gc-roots-per-target = mkBatsCheck {
-    name = "gc-roots-per-target";
-    extraInputs = [
-      pkgs.flock
-      pkgs.jq
-    ];
-    env = {
-      INSTALL_ALL_APP = installAllApp;
-      UNINSTALL_ALL_APP = uninstallAllApp;
-      REAP_ALL_APP = reapAllApp;
-      PURGE_ALL_APP = purgeAllApp;
-      RECONCILE_ALL_APP = reconcileAllApp;
-      CHECK_ALL_APP = checkAllApp;
-    };
-  };
-
-  # The one-time sweep of records and roots no found install target owns:
-  # dry run by default, --delete removes only unowned claude-skill-* links,
-  # records, and the shared roots no record uses any more, reading each one
-  # again under the lock so a target made again since the search keeps it.
-  prune-gc-roots = mkBatsCheck {
-    name = "prune-gc-roots";
-    extraInputs = [ pkgs.flock ];
-    env = {
-      INSTALL_ALL_APP = installAllApp;
-      PRUNE_GC_ROOTS_APP = self.apps.${system}.prune-gc-roots.program;
-    };
-  };
-
-  # reap and reconcile remove broken entries from a lock written before
-  # installs recorded managedBy, under an appName since renamed.
-  reap-pre-managed-by-entries = mkBatsCheck {
-    name = "reap-pre-managed-by-entries";
-    extraInputs = [ pkgs.jq ];
-    env = {
-      REAP_ALL_APP = reapAllApp;
-      RECONCILE_ALL_APP = reconcileAllApp;
-      PRE_MANAGED_BY_LOCK = ./tests/fixtures/pre-managed-by-lock.json;
-    };
-  };
-
-  # Lineage ownership accepts both the current upstreamUrl and
-  # formerUpstreamUrls across reconcile, purge and uninstall, spares a
-  # third unrelated lineage, and defaults a fork's formerUpstreamUrls to [].
-  lineage-former-upstream-urls =
-    let
-      formerLib = import ./lib {
-        inherit self;
-        upstreamUrl = "github:nhooey/agent-skill-flake";
-        formerUpstreamUrls = [ ];
-      };
-      newLib = import ./lib {
-        inherit self;
-        upstreamUrl = "github:nhooey/agent-skills-nix";
-        formerUpstreamUrls = [ "github:nhooey/agent-skill-flake" ];
-      };
-      otherLib = import ./lib {
-        inherit self;
-        upstreamUrl = "github:someone-else/other-flake";
-      };
-      formerFixture = formerLib.mkAllSkillsFlake {
-        inherit nixpkgs;
-        skillsDir = ./tests/example-skills-dir;
-        name = "example-skills-dir";
-        namespaceFn = _: "";
-      };
-      newFixture = newLib.mkAllSkillsFlake {
-        inherit nixpkgs;
-        skillsDir = ./tests/example-skills-dir;
-        name = "example-skills-dir";
-        namespaceFn = _: "";
-      };
-      otherFixture = otherLib.mkAllSkillsFlake {
-        inherit nixpkgs;
-        skillsDir = ./tests/example-source-dir;
-        name = "other-source";
-        namespaceFn = _: "";
-      };
-    in
-    assert lib.assertMsg
-      (
-        self.lib.provenance.formerUpstreamUrls == [
-          "github:nhooey/agent-skill-flake"
-        ]
-      )
-      "lineage-former-upstream-urls: expected default provenance.formerUpstreamUrls to hold the former URL";
-    assert lib.assertMsg (otherLib.provenance.formerUpstreamUrls == [ ])
-      "lineage-former-upstream-urls: expected a fork overriding upstreamUrl to default formerUpstreamUrls to []";
-    mkBatsCheck {
-      name = "lineage-former-upstream-urls";
-      extraInputs = [ pkgs.jq ];
-      env = {
-        FORMER_INSTALL_APP = formerFixture.apps.${system}.install.program;
-        FORMER_ALPHA_PKG = formerFixture.packages.${system}."agent-skill-alpha";
-        NEW_RECONCILE_APP = newFixture.apps.${system}.reconcile.program;
-        NEW_PURGE_APP = newFixture.apps.${system}.purge.program;
-        NEW_UNINSTALL_APP = newFixture.apps.${system}.uninstall.program;
-        OTHER_GAMMA_PKG = otherFixture.packages.${system}."agent-skill-gamma";
-        OTHER_PURGE_APP = otherFixture.apps.${system}.purge.program;
-        OTHER_UNINSTALL_APP = otherFixture.apps.${system}.uninstall.program;
-      };
-    };
-
-  # check reports links whose store path lacks the target's own GC root.
-  check-gc-roots = mkBatsCheck {
-    name = "check-gc-roots";
-    env = {
-      INSTALL_ALL_APP = installAllApp;
-      CHECK_ALL_APP = checkAllApp;
-    };
-  };
-
-  # Uninstall refuses to touch entries it didn't install (manual skill
-  # dirs / foreign-lineage symlinks).
-  example-skills-dir-uninstall-refuses-unmanaged = mkBatsCheck {
-    name = "example-skills-dir-uninstall-refuses-unmanaged";
-    env.UNINSTALL_ALL_APP = uninstallAllApp;
-  };
-
-  # Reap drops the lock entry along with the symlink + GC root.
-  example-skills-dir-reap-prunes-lock = mkBatsCheck {
-    name = "example-skills-dir-reap-prunes-lock";
-    extraInputs = [ pkgs.jq ];
-    env.REAP_ALL_APP = reapAllApp;
-  };
-
-  # Reconcile rewrites the lock to match the declared set exactly —
-  # stray entries dropped, declared entries refreshed.
-  example-skills-dir-reconcile-rewrites-lock = mkBatsCheck {
-    name = "example-skills-dir-reconcile-rewrites-lock";
-    extraInputs = [ pkgs.jq ];
-    env.RECONCILE_ALL_APP = reconcileAllApp;
   };
 
   # ──────────────────────────────────────────────────────────────
@@ -1330,21 +844,6 @@ in
   # Marketplace / aggregation helpers.
   # ──────────────────────────────────────────────────────────────
 
-  # `lib.mkInstaller` builds a working installer over an arbitrary
-  # [{name;drv;}] set and produces `bin/install-<appName>` — no internal.nix
-  # import. Running it with a scope writes the expected symlinks + GC roots.
-  mk-installer-arbitrary = mkBatsCheck {
-    name = "mk-installer-arbitrary";
-    env.ARBITRARY_INSTALL_APP = arbitraryInstallApp;
-  };
-
-  # `lib.mkPrefixedInstaller` installs the prefixed names end-to-end.
-  mk-prefixed-installer = mkBatsCheck {
-    name = "mk-prefixed-installer";
-    extraInputs = [ pkgs.git ];
-    env.PREFIXED_INSTALL_APP = prefixedInstallApp;
-  };
-
   # `lib.withNamePrefixSource` returns one {name;drv;} per source skill,
   # names are `<prefix>-<old>`, each drv is a real flake-skill, and the
   # source's default/aggregate keys are excluded (filtered by packagePrefix).
@@ -1362,39 +861,6 @@ in
       + "matching flakeSkillName; the source's default/aggregate keys must be "
       + "filtered out.";
   };
-
-  # `lib.installCommandFor` returns the right string for all four arms of the
-  # prefix × subset cross-product.
-  install-command-for =
-    let
-      arm1 = installCmd { source = fixtureAll; };
-      arm2 = installCmd {
-        source = fixtureAll;
-        skills = [ "alpha" ];
-      };
-      arm3 = installCmd {
-        source = fixtureAll;
-        prefix = "src";
-      };
-      arm4 = installCmd {
-        source = fixtureAll;
-        prefix = "src";
-        skills = [ "src-alpha" ];
-      };
-    in
-    mkEvalCheck {
-      name = "install-command-for";
-      cond =
-        arm1 == "${baseInstallProgram} --scope=project"
-        && arm2 == "${baseInstallProgram} --scope=project alpha"
-        && lib.hasInfix "/bin/install-agent-skills-src-all --scope=project" arm3
-        && !(lib.hasInfix "alpha" arm3)
-        && lib.hasInfix "/bin/install-agent-skills-src-all --scope=project src-alpha" arm4;
-      msg =
-        "install-command-for: one of the four arms (prefix × subset) produced "
-        + "the wrong install string. Got:\n"
-        + "  arm1=${arm1}\n  arm2=${arm2}\n  arm3=${arm3}\n  arm4=${arm4}";
-    };
 
   # `lib.mkAggregateSkillsFlake` merges base + every source's keys, and the
   # latent verbatim-merge bug stays fixed: a source's `default` / aggregate
@@ -1429,162 +895,10 @@ in
       + "aggregate and no source aggregate leaking in.";
   };
 
-  # `reconcileScript system` is the declarative dev-shell one-liner: run
-  # from inside a git checkout, it reconciles the whole union (base +
-  # verbatim + prefixed sources) into that checkout's .agents/skills.
-  aggregate-skills-flake-reconcile-script = mkBatsCheck {
-    name = "aggregate-skills-flake-reconcile-script";
-    extraInputs = [ pkgs.git ];
-    env.RECONCILE_SCRIPT = agg.reconcileScript system;
-  };
-
-  # Convergence: the full union
-  # installs base + a prefixed source (src-gamma); reconciling with the
-  # reduced aggregate (same appName, source dropped) sweeps src-gamma and
-  # leaves base alone. Both reconciles share appName "converge" so the
-  # second recognizes the first's installs as its own.
-  aggregate-reconcile-converges = mkBatsCheck {
-    name = "aggregate-reconcile-converges";
-    env = {
-      RECONCILE_FULL_APP = aggConvergeFullReconcile;
-      RECONCILE_REDUCED_APP = aggConvergeReducedReconcile;
-    };
-  };
-
-  # Idempotence: a second combined reconcile with state already in sync is
-  # a silent no-op (no per-skill `reconciled (install): …` lines), matching
-  # the silent-no-op behavior from #13.
-  # Declared preferences are linked beside the skills, GC-rooted and
-  # locked; a project's own file at that path is left alone, even one the
-  # lock records as a link this flake made; dropping them sweeps the link,
-  # and purge removes it. Only symlinks are ever replaced or swept.
-  aggregate-reconcile-preferences = mkBatsCheck {
-    name = "aggregate-reconcile-preferences";
-    env = {
-      RECONCILE_PREFS_APP = fixtureAggPreferences.apps.${system}.reconcile.program;
-      RECONCILE_DROPPED_APP = fixtureAggPreferencesDropped.apps.${system}.reconcile.program;
-      PURGE_APP = fixtureAggPreferences.apps.${system}.purge.program;
-    };
-    extraInputs = [ pkgs.jq ];
-  };
-
-  # A project reconcile leaves a skill the personal scope holds at the same
-  # content to that copy, recorded in the lock, and installs one it holds at
-  # another version with one warning line; it checks again every run, fails
-  # under --strict, compares nothing under --ignore-personal-scope, and is
-  # unchanged with no personal scope. Copies of the same content at other
-  # store paths, built at another version or wrapped by withNamePrefix,
-  # count as the same version.
-  project-reconcile-personal-scope =
-    let
-      # alpha and beta again, at version 9.9.9: other store paths, the same
-      # content.
-      released =
-        skillName:
-        (self.lib.mkSkillFlake {
-          inherit nixpkgs skillName;
-          src = ./tests/example-skills-dir + "/${skillName}";
-          version = "9.9.9";
-          namespaceFn = _: "";
-        }).packages.${system}.default;
-      alphaReleased = released "alpha";
-      prefixed =
-        skill:
-        self.lib.withNamePrefix {
-          inherit pkgs skill;
-          namePrefix = "px";
-        };
-      pxAlpha = prefixed alphaPkg;
-      prefixedReconcile = internal.mkReconcile system {
-        appName = "px";
-        skills = [
-          {
-            name = "px-alpha";
-            drv = pxAlpha;
-          }
-        ];
-        inherit (self.lib) provenance;
-        profile = internal.resolveAgentProfile "claude-code";
-      };
-      devshell = self.lib.mkDevshellSkillsFlake {
-        inherit nixpkgs;
-        name = "personal-scope-devshell";
-        sources = [ { source = fixtureAll; } ];
-      };
-    in
-    mkBatsCheck {
-      name = "project-reconcile-personal-scope";
-      env = {
-        RECONCILE_APP = reconcileAllApp;
-        ALPHA_PKG = alphaPkg;
-        BETA_PKG = betaPkg;
-        BETA_OTHER_PKG = fixtureAllScriptInputs.packages.${system}."agent-skill-beta";
-        ALPHA_RELEASED_PKG = alphaReleased;
-        BETA_RELEASED_PKG = released "beta";
-        PREFIXED_RECONCILE_APP = "${prefixedReconcile}/bin/reconcile-px";
-        PX_ALPHA_PKG = pxAlpha;
-        PX_ALPHA_RELEASED_PKG = prefixed alphaReleased;
-        DEVSHELL_RECONCILE_APP = devshell.apps.${system}.reconcile.program;
-      };
-      extraInputs = [
-        pkgs.git
-        pkgs.jq
-      ];
-    };
-
-  # A preferences key naming no skill in the union fails at evaluation,
-  # listing the skills the union holds.
-  aggregate-preferences-unknown-skill =
-    let
-      bad = self.lib.mkAggregateSkillsFlake {
-        inherit nixpkgs;
-        skillsDir = ./tests/example-skills-dir;
-        name = "prefs-unknown";
-        namespaceFn = _: "";
-        sources = [ ];
-        preferences.nope = "- Key: yes\n";
-      };
-      tried = builtins.tryEval (builtins.deepSeq bad.apps.${system}.reconcile.program.drvPath true);
-    in
-    mkEvalCheck {
-      name = "aggregate-preferences-unknown-skill";
-      cond = !tried.success;
-      msg = "aggregate-preferences-unknown-skill: preferences for a skill outside the union must fail evaluation.";
-    };
-
-  aggregate-reconcile-idempotent = mkBatsCheck {
-    name = "aggregate-reconcile-idempotent";
-    env.RECONCILE_FULL_APP = aggConvergeFullReconcile;
-  };
-
-  # Coexistence (scoped ownership): two aggregates installing into one
-  # target each sweep only their own strays. Re-running A's reconcile must
-  # not touch B's gamma, and vice versa.
-  aggregate-reconcile-coexists = mkBatsCheck {
-    name = "aggregate-reconcile-coexists";
-    env = {
-      RECONCILE_A_APP = aggCoexistAReconcile;
-      RECONCILE_B_APP = aggCoexistBReconcile;
-    };
-  };
-
-  # Cherry-pick (per-source `skills`): only the selected skill installs; the
-  # dropped sibling never lands. Covers both the verbatim source arm (`alpha`
-  # kept, `beta` dropped) and the prefixed arm (`px-alpha` kept, `px-beta`
-  # dropped).
-  aggregate-cherry-pick = mkBatsCheck {
-    name = "aggregate-cherry-pick";
-    env = {
-      RECONCILE_VERBATIM_APP = aggCherryPickReconcile;
-      RECONCILE_PREFIXED_APP = aggCherryPickPrefixedReconcile;
-    };
-  };
-
   # The package-set arm of the same filter: the aggregate exposes exactly the
   # cherry-picked skill's key and not the dropped sibling's, for both the
   # verbatim (`agent-skill-alpha`) and prefixed (`agent-skill-px-alpha`)
-  # sources. Guards the half of `recordsForSource` the bats check (install
-  # side) doesn't see.
+  # sources.
   aggregate-cherry-pick-packages = mkEvalCheck {
     name = "aggregate-cherry-pick-packages";
     cond =
@@ -1593,37 +907,14 @@ in
     msg = "cherry-pick package set must contain only the selected skill's key";
   };
 
-  # Declarative `exclude`: per-source (verbatim, prefixed, overlapping
-  # allowlist/exclude) and combination top-level `exclude` omit excluded skills
-  # at reconcile time.
-  aggregate-exclude = mkBatsCheck {
-    name = "aggregate-exclude";
-    env = {
-      RECONCILE_VERBATIM_APP = fixtureAggExclude.apps.${system}.reconcile.program;
-      RECONCILE_PREFIXED_APP = fixtureAggExcludePrefixed.apps.${system}.reconcile.program;
-      RECONCILE_OVERLAP_APP = fixtureAggExcludeOverlapSkills.apps.${system}.reconcile.program;
-      RECONCILE_COMBO_APP = fixtureCombinationExclude.apps.${system}.reconcile.program;
-    };
-  };
-
   # Package-set and env-membership checks for `exclude` on single sources,
-  # combinations, re-used combinations, overlapping allowlists, and
-  # `mkDevshellSkillsFlake`.
+  # combinations, re-used combinations, and overlapping allowlists.
   aggregate-exclude-packages =
     let
       comboEnvNames = map (m: m.name) fixtureCombinationExclude.env.${system}.passthru.flakeSkillsEnv;
       overlapEnvNames = map (
         m: m.name
       ) fixtureCombinationExcludeOverlap.env.${system}.passthru.flakeSkillsEnv;
-      devshellWithExclude = self.lib.mkDevshellSkillsFlake {
-        inherit nixpkgs;
-        name = "exclude-devshell";
-        sources = [ { source = fixtureAll; } ];
-        exclude = [ "beta" ];
-      };
-      devshellEnvNames = map (
-        m: m.name
-      ) devshellWithExclude.combinations.default.env.${system}.passthru.flakeSkillsEnv;
     in
     mkEvalCheck {
       name = "aggregate-exclude-packages";
@@ -1640,8 +931,6 @@ in
           ]
         && builtins.attrNames fixtureCombinationExcludeOverlap.packages.${system} == [ "agent-skill-alpha" ]
         && overlapEnvNames == [ "alpha" ]
-        && builtins.attrNames devshellWithExclude.packages.${system} == [ "agent-skill-alpha" ]
-        && devshellEnvNames == [ "alpha" ]
         && builtins.attrNames fixtureAggExcludeByKey.packages.${system} == [ "agent-skill-obra-tdd" ];
       msg = "aggregate-exclude-packages: excluded skills must be omitted from packages and combination envs.";
     };
@@ -1682,7 +971,7 @@ in
     name = "aggregate-key-select-disambiguates";
     cond =
       builtins.attrNames fixtureAggKeySelect.packages.${system} == [ "agent-skill-obra-tdd" ]
-      && builtins.seq fixtureAggKeySelect.apps.${system}.reconcile.program true;
+      && builtins.seq fixtureAggKeySelect.packages.${system}."agent-skill-obra-tdd".drvPath true;
     msg =
       "aggregate-key-select-disambiguates: selecting by exact package key must pick exactly "
       + "one record and build.";
@@ -1789,339 +1078,6 @@ in
       msg = "discover-skills-recursive: skills must be discovered at any depth and group folders must never become skills.";
     };
 
-  # mkDevshellSkillsFlake surfaces a single combination as runnable apps
-  # the root devShell wiring invokes by name — reconcile converges, reap
-  # prunes broken entries, purge removes the set — and re-exposes the
-  # union's per-skill packages as a composable source. The bats test runs
-  # each app against a custom target.
-  devshell-skills-flake =
-    let
-      dsf = self.lib.mkDevshellSkillsFlake {
-        inherit nixpkgs;
-        name = "fixture-devshell";
-        sources = [ { source = fixtureAll; } ];
-      };
-      apps = dsf.apps.${system};
-    in
-    mkBatsCheck {
-      name = "devshell-skills-flake";
-      extraInputs = [ pkgs.jq ];
-      env = {
-        RECONCILE_APP = apps.reconcile.program;
-        REAP_APP = apps.reap.program;
-        PURGE_APP = apps.purge.program;
-        ALPHA_PKG = dsf.packages.${system}."agent-skill-alpha";
-      };
-    };
-
-  # With `envName` omitted, mkDevshellSkillsFlake's default must be
-  # `agent-skills-${name}` — the shared `agent-skills-` namespace prefix
-  # mkAllSkillsFlake uses — so consumers can drop the (mechanical) explicit
-  # envName and still get the identical home-manager env package name.
-  devshell-skills-flake-default-env-name =
-    let
-      dsf = self.lib.mkDevshellSkillsFlake {
-        inherit nixpkgs;
-        name = "fixture-devshell";
-        sources = [ { source = fixtureAll; } ];
-      };
-    in
-    mkEvalCheck {
-      name = "devshell-skills-flake-default-env-name";
-      cond = dsf.combinations.default.env.${system}.name == "agent-skills-fixture-devshell";
-      msg =
-        "devshell-skills-flake-default-env-name: with envName omitted, the env "
-        + "name must default to agent-skills-<name>. Got: "
-        + dsf.combinations.default.env.${system}.name;
-    };
-
-  # `devshellSkillsHook` exposes `standardCommands`, the repo-agnostic
-  # ci/dev/maintenance trio (check / fmt / update-flake). The bats test runs
-  # each command's text against a stub `nix` and checks the subcommand it
-  # runs and that the caller's arguments reach it.
-  devshell-hook-standard-commands = mkBatsCheck {
-    name = "devshell-hook-standard-commands";
-    extraInputs = [ pkgs.jq ];
-    env.STANDARD_COMMANDS = pkgs.writeText "standard-commands.json" (
-      builtins.toJSON (import ./lib/devshell-skills-hook.nix { }).standardCommands
-    );
-  };
-
-  # `reconcileArgs` reach every run of the reconcile app the hook makes, and
-  # no other app; every reconcile run names update-skills-devshell as the
-  # project's update command, through the environment.
-  devshell-hook-reconcile-args =
-    let
-      hook = import ./lib/devshell-skills-hook.nix { reconcileArgs = [ "--strict" ]; };
-      plain = import ./lib/devshell-skills-hook.nix { };
-      text = nm: (lib.findFirst (c: c.name == nm) { command = ""; } hook.commands).command;
-      strict = "#reconcile\" -- --scope=project '--strict'";
-      updateEnv = "AGENT_SKILLS_NIX_PROJECT_UPDATE_COMMAND=update-skills-devshell nix run";
-    in
-    mkEvalCheck {
-      name = "devshell-hook-reconcile-args";
-      cond =
-        lib.hasInfix strict hook.startup
-        && lib.hasInfix "${strict} \"$@\"" (text "reconcile-skills")
-        && lib.hasInfix strict (text "update-skills-devshell")
-        && !(lib.hasInfix "--strict" (text "reap-skills"))
-        && lib.all (lib.hasInfix updateEnv) [
-          hook.startup
-          (text "reconcile-skills")
-          (text "update-skills-devshell")
-        ]
-        && !(lib.hasInfix "--strict" plain.startup);
-      msg =
-        "devshell-hook-reconcile-args: reconcileArgs must follow --scope on the "
-        + "startup, reconcile-skills and update-skills-devshell reconcile runs only, "
-        + "each prefixed with the project update command. Got startup: ${hook.startup}";
-    };
-
-  # ──────────────────────────────────────────────────────────────
-  # flakeModules.devshellSkills — the exposed dev-shell flake-parts module.
-  # ──────────────────────────────────────────────────────────────
-
-  # End-to-end check on the module via this repo's OWN dogfooded devShell
-  # (flake.nix imports lib/devshell-skills-flake-module.nix). Asserts the
-  # assembled command set carries the three standard categories (ci/check,
-  # dev/fmt, maintenance/update-flake) AND the three skills commands
-  # (reap-skills, reconcile-skills, update-skills-devshell), that the
-  # install-skills startup reconciles the sub-flake at project scope, and that
-  # reconcile-skills and update-skills-devshell find the project root when they
-  # run and reconcile at project scope, so an agent already inside the dev
-  # shell can apply a changed skill set without entering it again. reap-skills
-  # and reconcile-skills must pass their arguments through, so an agent can run
-  # `reap-skills --yes` without a TTY. This is the
-  # whole point of the module: a consumer importing it gets exactly this
-  # wiring with no hand-roll.
-  devshell-skills-flake-module =
-    let
-      shell =
-        (self.inputs.flake-parts.lib.mkFlake
-          {
-            inputs = self.inputs // {
-              self = {
-                outPath = ./tests/fixtures;
-                inputs = self.inputs;
-              };
-            };
-          }
-          {
-            systems = [ system ];
-            imports = [
-              self.inputs.devshell.flakeModule
-              ./lib/devshell-skills-flake-module.nix
-            ];
-            agent-skills-nix.devshellSkills.name = "agent-skills-nix";
-          }
-        ).devShells.${system}.default.config;
-      cmds = shell.commands;
-      hasCmd = cat: nm: lib.any (c: c.category == cat && c.name == nm) cmds;
-      cmdText = nm: (lib.findFirst (c: c.name == nm) { command = ""; } cmds).command;
-      reconcilesHere =
-        nm:
-        lib.hasInfix "git rev-parse --show-toplevel" (cmdText nm)
-        && lib.hasInfix "#reconcile\" -- --scope=project" (cmdText nm);
-      passesArgs = nm: app: lib.hasInfix "#${app}\" -- --scope=project \"$@\"" (cmdText nm);
-      startup = shell.devshell.startup.install-skills.text;
-    in
-    mkEvalCheck {
-      name = "devshell-skills-flake-module";
-      cond =
-        # ci/dev/maintenance trio.
-        hasCmd "ci" "check"
-        && hasCmd "dev" "fmt"
-        && hasCmd "maintenance" "update-flake"
-        # the three skills commands.
-        && hasCmd "skills" "reap-skills"
-        && hasCmd "skills" "reconcile-skills"
-        && hasCmd "skills" "update-skills-devshell"
-        # both reconcile from the checkout they run in.
-        && reconcilesHere "reconcile-skills"
-        && reconcilesHere "update-skills-devshell"
-        # reap-skills/reconcile-skills forward their args (e.g. --yes).
-        && passesArgs "reap-skills" "purge"
-        && passesArgs "reconcile-skills" "reconcile"
-        # install-skills startup reconciles the sub-flake at project scope.
-        && lib.hasInfix "reconcile" startup
-        && lib.hasInfix "--scope=project" startup;
-      msg =
-        "devshell-skills-flake-module: the exported devshellSkills module must carry the "
-        + "ci/dev/maintenance trio (check/fmt/update-flake), the three skills "
-        + "commands (reap-skills/reconcile-skills/update-skills-devshell), with "
-        + "reconcile-skills and update-skills-devshell reconciling at "
-        + "--scope=project from the root `git rev-parse` finds, reap-skills and "
-        + "reconcile-skills passing \"$@\" through to their app, and an "
-        + "install-skills startup that reconciles at --scope=project. Got commands:\n"
-        + builtins.toJSON (map (c: "${c.category}/${c.name}") cmds)
-        + "\nstartup: ${startup}";
-    };
-
-  # The dev shell roots its repository's check dependencies: a background
-  # refresh on entry, and a command that refreshes in the foreground from the
-  # checkout it runs in.
-  devshell-skills-flake-module-roots-check-dependencies =
-    let
-      shell =
-        (self.inputs.flake-parts.lib.mkFlake
-          {
-            inputs = self.inputs // {
-              self = {
-                outPath = ./tests/fixtures;
-                inputs = self.inputs;
-              };
-            };
-          }
-          {
-            systems = [ system ];
-            imports = [
-              self.inputs.devshell.flakeModule
-              ./lib/devshell-skills-flake-module.nix
-            ];
-            agent-skills-nix.devshellSkills.name = "agent-skills-nix";
-          }
-        ).devShells.${system}.default.config;
-      startup = shell.devshell.startup.root-check-dependencies.text or "";
-      command =
-        (lib.findFirst (c: c.name == "root-check-dependencies") { command = ""; } shell.commands).command;
-    in
-    mkEvalCheck {
-      name = "devshell-skills-flake-module-roots-check-dependencies";
-      cond =
-        lib.hasInfix "/bin/root-check-dependencies --background --flake=\"$PRJ_ROOT\"" startup
-        && lib.hasInfix "git rev-parse --show-toplevel" command
-        && lib.hasInfix "/bin/root-check-dependencies --flake=\"$root\" \"$@\"" command;
-      msg =
-        "devshell-skills-flake-module-roots-check-dependencies: the exported devshellSkills module "
-        + "must refresh the check-dependencies root in the background on entry, and "
-        + "carry a root-check-dependencies command run from the current checkout. "
-        + "Got startup: ${startup}\ncommand: ${command}";
-    };
-
-  # `rootCheckDependencies = false` drops both the startup step and the
-  # command, and leaves the rest of the wiring alone.
-  devshell-skills-flake-module-root-check-dependencies-off =
-    let
-      shellWith =
-        enable:
-        (self.inputs.flake-parts.lib.mkFlake
-          {
-            inputs = self.inputs // {
-              self = {
-                outPath = ./tests/fixtures;
-                inputs = self.inputs;
-              };
-            };
-          }
-          {
-            systems = [ system ];
-            imports = [
-              self.inputs.devshell.flakeModule
-              ./lib/devshell-skills-flake-module.nix
-            ];
-            agent-skills-nix.devshellSkills.rootCheckDependencies = enable;
-          }
-        ).devShells.${system}.default.config;
-      off = shellWith false;
-      on = shellWith true;
-      names = s: map (c: c.name) s.commands;
-    in
-    mkEvalCheck {
-      name = "devshell-skills-flake-module-root-check-dependencies-off";
-      cond =
-        !(off.devshell.startup ? root-check-dependencies)
-        && !(lib.elem "root-check-dependencies" (names off))
-        && off.devshell.startup ? install-skills
-        && on.devshell.startup ? root-check-dependencies
-        && lib.elem "root-check-dependencies" (names on);
-      msg =
-        "devshell-skills-flake-module-root-check-dependencies-off: rootCheckDependencies "
-        + "must add the startup step and command when true (the default) and neither "
-        + "when false. Got startup steps off: "
-        + builtins.toJSON (builtins.attrNames off.devshell.startup)
-        + ", commands off: "
-        + builtins.toJSON (names off);
-    };
-
-  # lib/check-dependencies.nix, the function root-check-dependencies applies
-  # to `checks.<system>`: one store file listing each check's derivation,
-  # whose only string context is that file as a plain path, so evaluating
-  # and rooting it builds nothing.
-  check-dependencies-expression =
-    let
-      checks = {
-        a = pkgs.runCommand "check-dependencies-a" { } "touch $out";
-        b = pkgs.runCommand "check-dependencies-b" { } "touch $out";
-      };
-      listing = import ./lib/check-dependencies.nix checks;
-      context = builtins.getContext listing;
-      expected = lib.concatMapStrings (d: builtins.unsafeDiscardStringContext d.drvPath + "\n") [
-        checks.a
-        checks.b
-      ];
-    in
-    assert lib.assertMsg
-      (
-        builtins.attrNames context == [ (builtins.unsafeDiscardStringContext listing) ]
-        && context.${builtins.unsafeDiscardStringContext listing} == { path = true; }
-      )
-      (
-        "check-dependencies-expression: the listing must carry only its own path "
-        + "as context. Got: "
-        + builtins.toJSON context
-      );
-    mkFileSubstringsCheck {
-      name = "check-dependencies-expression";
-      checks = [
-        {
-          file = listing;
-          exact = expected;
-        }
-      ];
-    };
-
-  root-check-dependencies = mkBatsCheck {
-    name = "root-check-dependencies";
-    extraInputs = [ pkgs.git ];
-    env.ROOT_CHECK_DEPENDENCIES = "${
-      import ./lib/root-check-dependencies.nix { inherit pkgs system; }
-    }/bin/root-check-dependencies";
-  };
-
-  # Coverage of the EXPORTED artifact (what consumers actually receive), not
-  # the dogfood path the check above exercises. The exported
-  # `flake.flakeModules.devshellSkills` must be an attrset with an `imports`
-  # list bundling the local module file, and `flakeModules.default` must be the
-  # very same bundle. A lightweight eval check — a deep `mkFlake` instantiation
-  # of the bundle is heavy and unnecessary to assert these structural
-  # guarantees.
-  flake-module-devshell-skills-exported =
-    let
-      bundle = self.flakeModules.devshellSkills;
-      imports = bundle.imports or [ ];
-      # The local module is imported by relative path; in the exported flake it
-      # resolves to a store path whose basename is the module file. Match on
-      # that basename so the check doesn't pin the full store path.
-      bundlesLocalModule = lib.any (
-        m: lib.isString (toString m) && lib.hasSuffix "devshell-skills-flake-module.nix" (toString m)
-      ) imports;
-    in
-    mkEvalCheck {
-      name = "flake-module-devshell-skills-exported";
-      cond =
-        lib.isAttrs bundle
-        && lib.isList imports
-        && bundlesLocalModule
-        # `default` is an alias of the named bundle.
-        && self.flakeModules.default == bundle;
-      msg =
-        "flake-module-devshell-skills-exported: flake.flakeModules.devshellSkills "
-        + "must be an attrset whose `imports` list contains "
-        + "devshell-skills-flake-module.nix, and flakeModules.default must equal "
-        + "it. Got imports: "
-        + builtins.toJSON (map toString imports);
-    };
-
   # No `source` (owner unresolvable) under the default `namespaceFn` is a
   # hard eval error, never a silently un-namespaced key.
   namespace-null-throws = mkEvalCheck {
@@ -2213,7 +1169,7 @@ in
           }
         ];
       };
-      attempt = builtins.tryEval (builtins.seq collide.apps.${system}.reconcile.program true);
+      attempt = builtins.tryEval (builtins.seq collide.packages.${system} true);
     in
     mkEvalCheck {
       name = "combination-duplicate-name-throws";
@@ -2260,31 +1216,6 @@ in
       "combination-env: env.<sys> must be a derivation carrying "
       + "isFlakeSkillsEnv=true with members [cx-gamma], each drv a real "
       + "flake-skill (isFlakeSkill=true).";
-  };
-
-  # Consumable: the aggregate surface passes through verbatim — a single
-  # `reconcile-combo` one-liner and the full app family (incl. `purge`).
-  combination-consumable = mkEvalCheck {
-    name = "combination-consumable";
-    cond =
-      let
-        script = fixtureCombination.reconcileScript system;
-        apps = fixtureCombination.apps.${system};
-      in
-      lib.hasInfix "/bin/reconcile-combo --scope=project" script
-      && !(lib.hasInfix "\n" script)
-      && builtins.all (a: apps ? ${a}) [
-        "install"
-        "uninstall"
-        "preview"
-        "reap"
-        "purge"
-        "reconcile"
-      ];
-    msg =
-      "combination-consumable: reconcileScript must be a single "
-      + "reconcile-combo --scope=project invocation and apps must expose the "
-      + "full install/uninstall/preview/reap/purge/reconcile family.";
   };
 
   # ──────────────────────────────────────────────────────────────
@@ -2384,26 +1315,8 @@ in
     };
 
   # ──────────────────────────────────────────────────────────────
-  # Identifier migration: aliases, renamed options, and runtime fallbacks.
+  # Identifier migration: renamed options.
   # ──────────────────────────────────────────────────────────────
-
-  # `packages.agent-skill-flake` and `apps.agent-skill-flake` alias the same
-  # derivation and binary as `packages.agent-skills-nix` and `apps.agent-skills-nix`.
-  cli-package-and-app-aliases = mkEvalCheck {
-    name = "cli-package-and-app-aliases";
-    cond =
-      self.packages.${system}.agent-skill-flake == self.packages.${system}.agent-skills-nix
-      && self.apps.${system}.agent-skill-flake.program == self.apps.${system}.agent-skills-nix.program
-      && lib.hasSuffix "/bin/agent-skills-nix" self.apps.${system}.agent-skills-nix.program;
-    msg =
-      "cli-package-and-app-aliases: legacy package/app must alias agent-skills-nix. "
-      + "Got package match: ${
-        builtins.toJSON (
-          self.packages.${system}.agent-skill-flake == self.packages.${system}.agent-skills-nix
-        )
-      }, "
-      + "app program: ${self.apps.${system}.agent-skill-flake.program}";
-  };
 
   # Setting only `programs.agent-skill-flake.*` evaluates to the exact same
   # activation script as setting only `programs.agent-skills-nix.*`.
@@ -2513,80 +1426,6 @@ in
         && oldEval.config.warnings != [ ];
       msg = "darwin-shim-renamed-options: old and new darwin options must forward identically";
     };
-
-  # Setting only `agent-skill-flake.devshellSkills.*` evaluates to the same
-  # devShell name, motd, and install-skills startup as `agent-skills-nix.devshellSkills.*`.
-  devshell-skills-flake-module-renamed-options =
-    let
-      shellWith =
-        cfg:
-        (self.inputs.flake-parts.lib.mkFlake
-          {
-            inputs = self.inputs // {
-              self = {
-                outPath = ./tests/fixtures;
-                inputs = self.inputs;
-              };
-            };
-          }
-          (
-            {
-              systems = [ system ];
-              imports = [
-                self.inputs.devshell.flakeModule
-                ./lib/devshell-skills-flake-module.nix
-              ];
-            }
-            // cfg
-          )
-        ).devShells.${system}.default.config;
-      oldShell = shellWith {
-        agent-skill-flake.devshellSkills = {
-          name = "demo";
-          reconcileArgs = [ "--strict" ];
-          rootCheckDependencies = false;
-        };
-      };
-      newShell = shellWith {
-        agent-skills-nix.devshellSkills = {
-          name = "demo";
-          reconcileArgs = [ "--strict" ];
-          rootCheckDependencies = false;
-        };
-      };
-    in
-    mkEvalCheck {
-      name = "devshell-skills-flake-module-renamed-options";
-      cond =
-        oldShell.name == newShell.name
-        && oldShell.motd == newShell.motd
-        && oldShell.devshell.startup.install-skills.text == newShell.devshell.startup.install-skills.text
-        && !(oldShell.devshell.startup ? root-check-dependencies);
-      msg = "devshell-skills-flake-module-renamed-options: old and new flake-parts options must match";
-    };
-
-  # End-to-end runtime migration suite: legacy lock, legacy sentinel, legacy
-  # config dirs, legacy env vars, legacy git common dir state, legacy git hook,
-  # and backup suffix.
-  identifier-migration = mkBatsCheck {
-    name = "identifier-migration";
-    extraInputs = [
-      pkgs.git
-      pkgs.jq
-      pkgs.nix
-    ];
-    env = {
-      CLI = cliApp;
-      RECONCILE_ALL_APP = reconcileAllApp;
-      INSTALL_ALL_APP = installAllApp;
-      ROOT_CHECK_DEPENDENCIES = "${
-        import ./lib/root-check-dependencies.nix { inherit pkgs system; }
-      }/bin/root-check-dependencies";
-      ALPHA_PKG = alphaPkg;
-      BETA_PKG = betaPkg;
-      ALL_SKILLS = allSkills;
-    };
-  };
 
   # ──────────────────────────────────────────────────────────────
   # The shared skill checks every skill repository gets
@@ -2807,34 +1646,8 @@ in
     skills = allSkills;
   };
 
-  devshell-skills-flake-budget =
-    let
-      dsf = self.lib.mkDevshellSkillsFlake {
-        inherit nixpkgs;
-        name = "test-devshell-budget";
-        sources = [ { source = fixtureAll; } ];
-      };
-    in
-    dsf.checks.${system}.skill-budget;
-
-  devshell-skills-flake-budget-off =
-    let
-      dsf = self.lib.mkDevshellSkillsFlake {
-        inherit nixpkgs;
-        name = "test-devshell-budget-off";
-        sources = [ { source = fixtureAll; } ];
-        budgetCheck.enable = false;
-      };
-    in
-    mkEvalCheck {
-      name = "devshell-skills-flake-budget-off";
-      cond = !(dsf.checks.${system} ? skill-budget);
-      msg = "devshell-skills-flake-budget-off: budgetCheck.enable = false must omit checks.skill-budget";
-    };
-
-  # Flake lock deduplication check: positive and negative bats cases,
-  # verification of agent-skills-nix's own flake.lock, and mkDevshellSkillsFlake
-  # lockFile wiring.
+  # Flake lock deduplication check: positive and negative bats cases and
+  # verification of agent-skills-nix's own flake.lock.
   skill-lock-check = mkBatsCheck {
     name = "skill-lock-check";
     extraInputs = [ pkgs.jq ];
@@ -2849,31 +1662,6 @@ in
     name = "agent-skills-nix-skill-lock";
     lockFile = ./flake.lock;
   };
-
-  devshell-skills-flake-lock =
-    let
-      dsf = self.lib.mkDevshellSkillsFlake {
-        inherit nixpkgs;
-        name = "test-devshell-lock";
-        sources = [ { source = fixtureAll; } ];
-        lockFile = ./flake.lock;
-      };
-    in
-    dsf.checks.${system}.skill-lock;
-
-  devshell-skills-flake-lock-omitted =
-    let
-      dsf = self.lib.mkDevshellSkillsFlake {
-        inherit nixpkgs;
-        name = "test-devshell-lock-omitted";
-        sources = [ { source = fixtureAll; } ];
-      };
-    in
-    mkEvalCheck {
-      name = "devshell-skills-flake-lock-omitted";
-      cond = !(dsf.checks.${system} ? skill-lock);
-      msg = "devshell-skills-flake-lock-omitted: omitting lockFile must omit checks.skill-lock";
-    };
 
   # Home Manager `skills-catalog` module: eval checks (disabled + enabled),
   # Rust unit/integration test suite (via buildRustPackage checkPhase), and

@@ -3,12 +3,9 @@
 let
   constants = import ./constants.nix;
 
-  # Hardcoded canonical URL for this lineage. Baked into every skill's
-  # provenance sentinel and into the sub-flake `nix run .#init` scaffolds for
-  # consumers (so their skills-devshell points back at this lineage). A fork
-  # that wants its own lineage passes its own `upstreamUrl` (or edits this
-  # string and clears `defaultFormerUpstreamUrls`) — `init` consumes this
-  # value, it does not rewrite it.
+  # Hardcoded canonical URL for this lineage, baked into every skill's
+  # provenance sentinel. A fork that wants its own lineage passes its own
+  # `upstreamUrl` (or edits this string and clears `defaultFormerUpstreamUrls`).
   defaultUpstreamUrl = "github:nhooey/${constants.name}";
 
   # Former lineage URLs that ownership checks (`is_ours_live`) accept
@@ -80,14 +77,8 @@ in
   # flakes (the "marketplace" consumer), so they never need to import the
   # private `internal.nix` module.
   inherit (marketplace)
-    # Installer over an arbitrary already-built `[ { name; drv; } ]` set.
-    mkInstaller
     # The plural of withNamePrefix: prefix-wrap every skill in a source.
     withNamePrefixSource
-    # withNamePrefixSource + mkInstaller: installer over a prefixed source.
-    mkPrefixedInstaller
-    # The `"<bin> <args>"` install string for one source.
-    installCommandFor
     # Profile resolver + raw profile data, for callers that need them.
     resolveAgentProfile
     agentProfiles
@@ -95,28 +86,13 @@ in
 
   # The whole marketplace in one call: merge an optional local skillsDir
   # with a list of (optionally prefixed) upstream source flakes into one
-  # package set + apps + a devshell-ready install script.
+  # package set.
   mkAggregateSkillsFlake =
     args: import ./mk-aggregate-skills-flake.nix (args // { inherit provenance defaultSystems; });
 
   # A curated combination: an aggregate that is also a valid source, bundled
   # with one home-manager `env` per system.
   mkCombination = args: import ./mk-combination.nix (args // { inherit provenance defaultSystems; });
-
-  # The outputs of a per-repo `skills-devshell/` sub-flake: one combination
-  # surfaced as runnable apps + a composable source. A leaf repo defines its
-  # dev-shell skill set here (isolated lock) and invokes it from the root
-  # devShell at runtime, so the root stays free of skill inputs. Pair with
-  # `devshellSkillsHook` for the root-side wiring.
-  mkDevshellSkillsFlake =
-    args: import ./mk-devshell-skills-flake.nix (args // { inherit provenance defaultSystems; });
-
-  # Root-side devShell wiring for a `skills-devshell/` sub-flake: the startup
-  # (reconcile) hook snippet plus the repo-agnostic `skills`-category commands
-  # list, so consumers splice `startup` and `++ commands` instead of hand-
-  # rolling the `nix run "$PRJ_ROOT/<dir>#<app>"` calls. Pure — no provenance
-  # threading.
-  devshellSkillsHook = import ./devshell-skills-hook.nix;
 
   # Startup customization token budget check helper for any skill set, skills
   # env, or skill directory, with optional workspace rules and MCP reserve.
