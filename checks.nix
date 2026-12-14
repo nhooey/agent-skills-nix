@@ -1483,10 +1483,19 @@ in
   skill-lint-and-preferences-tests =
     pkgs.runCommand "skill-lint-and-preferences-tests-check"
       {
+        src = lib.fileset.toSource {
+          root = ./.;
+          fileset = lib.fileset.unions [
+            ./lib/python
+            ./tests/python
+            ./tests/fixtures/skill-lint
+            ./tests/fixtures/skill-preferences
+          ];
+        };
         nativeBuildInputs = [ pkgs.python3 ];
       }
       ''
-        python3 -I -m unittest discover -s ${self}/tests/python -v
+        python3 -I -m unittest discover -s "$src/tests/python" -v
         touch "$out"
       '';
 
