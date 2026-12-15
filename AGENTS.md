@@ -14,3 +14,12 @@ Its `menu` lists every command; the ones for working here:
   builds only those, with their logs.
 - `fmt` formats Nix and shell files with treefmt.
 - `update-flake` bumps the root flake's inputs.
+
+## Deprecation policy
+
+Every breaking rename or removal of a public contract requires a 1-cascade deprecation window:
+
+- **Public flake library outputs (`lib.*`):** keep a compatibility alias emitting `lib.warn` (or `builtins.warn`) while forwarding to the replacement for at least one full bump cascade across downstream consumers.
+- **NixOS, Home Manager, and nix-darwin module options:** forward retiring options with `lib.mkRenamedOptionModule` (or `constants.mkRenamedOptionModules` for option prefixes) so existing consumer configs keep evaluating with a deprecation warning for at least one full bump cascade.
+- **`.agents/skills.yaml` manifest keys:** keep retiring keys accepted by `tools/skills-catalog-reconcile` and marked `"deprecated": true` in `schemas/skills.v1.schema.json` for at least one full bump cascade.
+- **Removal:** delete the compatibility shim and deprecated schema property only after all downstream consumers have migrated and completed a full bump cascade.

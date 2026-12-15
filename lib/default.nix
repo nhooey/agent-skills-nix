@@ -107,4 +107,11 @@ in
   # `.agents/skills/<skill>.preferences.md` files against active reconciled
   # skills' `preferences.defaults.md` schemas.
   inherit (import ./skill-preferences.nix) mkPreferencesCheck;
+
+  # Versioned JSON Schema 2020-12 for `.agents/skills.yaml` and offline
+  # `check-jsonschema` flake check builder.
+  schemas = {
+    skillsManifest = (import ./skills-manifest-schema.nix).schemaFile;
+  };
+  inherit (import ./skills-manifest-schema.nix) mkSkillsManifestCheck;
 }

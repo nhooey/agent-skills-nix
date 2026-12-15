@@ -1763,4 +1763,32 @@ in
         bash ${./tests/skills-catalog-direnv-stdlib.sh}
         touch "$out"
       '';
+
+  # ──────────────────────────────────────────────────────────────
+  # `.agents/skills.yaml` JSON Schema 2020-12 validation.
+  # ──────────────────────────────────────────────────────────────
+
+  # Validates this repository's `.agents/skills.yaml` against the versioned
+  # JSON Schema 2020-12 offline via `check-jsonschema`.
+  skills-manifest-schema-self = self.lib.mkSkillsManifestCheck {
+    inherit pkgs;
+    name = "agent-skills-nix-skills-manifest-schema";
+    manifestFile = ./.agents/skills.yaml;
+  };
+
+  # Validates valid `.agents/skills.yaml` fixtures, rejects malformed fixtures,
+  # checks JSON Schema 2020-12 metaschema compliance offline, and verifies
+  # `"deprecated": true` retiring-key behavior.
+  skills-manifest-schema-fixtures = mkBatsCheck {
+    name = "skills-manifest-schema";
+    extraInputs = [
+      pkgs.check-jsonschema
+      pkgs.jq
+    ];
+    env = {
+      SCHEMA_FILE = "${self.lib.schemas.skillsManifest}";
+      REPO_SKILLS_YAML = "${./.agents/skills.yaml}";
+      FIXTURES_DIR = "${./tests/fixtures/skills-manifest-schema}";
+    };
+  };
 }

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Omit $id so offline validators such as check-jsonschema never attempt network fetches inside sandboxed Nix builds. Any retiring key must remain here with \"deprecated\": true for at least one full bump cascade before removal.",
+  "title": "agent-skills-nix .agents/skills.yaml manifest (v1)",
+  "description": "Repository-local agent skills manifest reconciled by agent-skills-catalog-reconcile.",
+  "x-schema-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "catalog": {
+      "type": "string",
+      "minLength": 1,
+      "deprecated": true,
+      "description": "Deprecated catalog flake reference override (defaults to github:nhooey/agent-skills-nixpkgs; kept accepted by agent-skills-catalog-reconcile during its 1-cascade deprecation window)."
+    },
+    "rev": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional catalog revision pin."
+    },
+    "family": {
+      "description": "One skill family name or a list of skill family names from the catalog.",
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "extra": {
+      "type": "array",
+      "description": "Additional individual skill names to reconcile alongside any selected families.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

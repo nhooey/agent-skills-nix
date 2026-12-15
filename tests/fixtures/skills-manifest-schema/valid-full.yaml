@@ -1,0 +1,7 @@
+rev: 0123456789abcdef0123456789abcdef01234567
+family:
+  - skill-packaging
+  - nix-modules
+extra:
+  - git-hygiene-and-workflows
+  - markdown-hygiene
