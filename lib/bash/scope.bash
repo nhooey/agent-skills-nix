@@ -594,9 +594,9 @@ ensure_gc_root() {
         # split from it; gc_shared_root_ensure makes it if it's missing.
         { gc_shared_root_ensure "$old" && ln "$gc_store_dir/${old##*/}$GC_ANCHOR_SUFFIX" "$tmp" &&
           mv -fT "$tmp" "$prev"; } 2>/dev/null || {
-          rm -f "$tmp"
-          status=1
-        }
+            rm -f "$tmp"
+            status=1
+          }
       fi
     else
       released+=("$(gc_anchor_of "$rec")")
