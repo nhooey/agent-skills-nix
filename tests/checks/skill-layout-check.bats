@@ -178,7 +178,7 @@ check_bad() { run "$SKILL_LAYOUT_CHECK" --settings "${1:-$BAD_SETTINGS}" "$BAD_S
   run "$SKILL_LAYOUT_CHECK" --settings "$LOOP_SETTINGS" "$LOOP_SKILLS"
   assert_failure 2
   assert_link_exists "$LOOP_SKILLS/link-loop/scripts/loop"
-  assert_output "link-loop: find can't walk scripts/: File system loop detected; 'link-loop/scripts/loop' is part of the same file system loop as 'link-loop/scripts'. (walkable-scripts)"
+  assert_output --regexp "^link-loop: find can't walk scripts/: File system loop detected; ('link-loop/scripts/loop' is part of the same file system loop as 'link-loop/scripts'\.|the following directory is part of the cycle: 'link-loop/scripts/loop') \(walkable-scripts\)$"
 }
 
 @test "a skills folder that holds no skill fails the check, naming skills-exist" {

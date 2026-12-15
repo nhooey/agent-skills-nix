@@ -38,7 +38,7 @@ check_bad() { run "$SKILL_DESCRIPTION_CHECK" --settings "${1:-$BAD_SETTINGS}" "$
 @test "a frontmatter that isn't a YAML mapping fails the check, naming the skill and frontmatter" {
   check_bad
   assert_failure 1
-  assert_line --regexp '^invalid-yaml: frontmatter is not valid YAML: yaml: line 2, column [0-9]+: mapping values are not allowed in this context \(frontmatter\)$'
+  assert_line --regexp '^invalid-yaml: frontmatter is not valid YAML: (yaml: line 2, column [0-9]+|go-yaml load error in scanner at L2\.C[0-9]+): mapping values are not allowed in this context \(frontmatter\)$'
   assert_line "list-frontmatter: frontmatter is a list, not a mapping (frontmatter)"
   assert_line "empty-frontmatter: frontmatter is empty, not a mapping (frontmatter)"
 }
