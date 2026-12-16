@@ -1,5 +1,5 @@
-# Shared helpers for tests/checks/*.bats. Each test sources this file via
-# the $BATS_HELPERS env var injected by mkBatsCheck in checks.nix. Sourcing
+# Shared helpers for tests/integration/*.bats. Each test sources this file via
+# the $BATS_HELPERS env var injected by mkBatsCheck in tests/default.nix. Sourcing
 # it also loads the bats-support / bats-assert / bats-file libraries.
 
 bats_load_library bats-support

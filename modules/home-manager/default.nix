@@ -29,14 +29,14 @@
   ...
 }:
 let
-  constants = import ./lib/constants.nix;
-  internal = import ./lib/internal.nix { inherit nixpkgs; };
-  flakeLib = import ./lib { inherit self; };
+  constants = import ../../lib/constants.nix;
+  internal = import ../../lib/internal.nix { inherit nixpkgs; };
+  flakeLib = import ../../lib { inherit self; };
 
   optionDecls = {
     enable = lib.mkEnableOption "${constants.name} home-manager activation hook";
   }
-  // import ./lib/options-agent-skills-nix.nix { inherit lib; };
+  // import ../../lib/options-agent-skills-nix.nix { inherit lib; };
 
   cfg = config.programs.${constants.name};
   system = pkgs.stdenv.hostPlatform.system;

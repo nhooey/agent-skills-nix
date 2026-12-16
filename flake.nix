@@ -65,9 +65,9 @@
       # nix-darwin modules, and the shared skill checks flake-parts module.
       flake = {
         lib = flakeLib;
-        homeManagerModules.default = import ./home-manager-module.nix { inherit self nixpkgs; };
-        homeManagerModules.skills-catalog = ./home-manager-skills-catalog-module.nix;
-        darwinModules.default = import ./darwin-module.nix { inherit self nixpkgs; };
+        homeManagerModules.default = import ./modules/home-manager { inherit self nixpkgs; };
+        homeManagerModules.skills-catalog = ./modules/home-manager/skills-catalog.nix;
+        darwinModules.default = import ./modules/darwin { inherit self nixpkgs; };
 
         # The shared skill checks for skill repositories.
         flakeModules.skillChecks = ./lib/skill-checks-flake-module.nix;
@@ -95,7 +95,7 @@
           };
 
           # Zero-Nix-eval repo-local skill catalog reconciler.
-          skillsCatalogReconcile = (import ./lib/skills-catalog.nix).mkProgram { inherit pkgs; };
+          skillsCatalogReconcile = pkgs.callPackage ./pkgs/skills-catalog-reconcile { };
           skillsCatalogReconcileApp = {
             type = "app";
             program = "${skillsCatalogReconcile}/bin/agent-skills-catalog-reconcile";

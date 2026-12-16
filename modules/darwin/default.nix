@@ -2,7 +2,7 @@
 # module under `home-manager.users.<user>.programs.agent-skills-nix.*`.
 #
 # The activation itself lives in the home-manager module (see
-# `home-manager-module.nix`) — `system.userActivationScripts`, the previous
+# `modules/home-manager/default.nix`) — `system.userActivationScripts`, the previous
 # integration point, was removed in nix-darwin 25.05, and the activation is
 # inherently per-user anyway. This shim exists so darwin configurations can
 # wire agent-skills-nix with one import.
@@ -37,7 +37,7 @@
   ...
 }:
 let
-  constants = import ./lib/constants.nix;
+  constants = import ../../lib/constants.nix;
 
   optionDecls = {
     enable = lib.mkEnableOption "${constants.name} user-activation hook (via home-manager)";
@@ -61,7 +61,7 @@ let
   # (`skills`, `autoDiscover`, `agent`, `scope`, `root`,
   # `linkAntigravityGlobalSkills`, `antigravityGlobalSkillPaths`) — shared so
   # the shim's option types stay in lockstep with what it forwards into.
-  // import ./lib/options-agent-skills-nix.nix { inherit lib; };
+  // import ../../lib/options-agent-skills-nix.nix { inherit lib; };
 
   cfg = config.services.${constants.name};
 in
@@ -94,7 +94,7 @@ in
     in
     {
       home-manager.users.${resolvedUser} = {
-        imports = [ (import ./home-manager-module.nix { inherit self nixpkgs; }) ];
+        imports = [ (import ../home-manager { inherit self nixpkgs; }) ];
         programs.${constants.name} = {
           enable = true;
           inherit (cfg)

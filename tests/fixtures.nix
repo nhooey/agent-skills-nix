@@ -1,7 +1,7 @@
-# Test fixtures: skill flakes built from the `tests/example-*` sources via
-# the library's own builders. Kept out of flake.nix so the top-level
-# outputs stay structural (same rationale as checks.nix), and imported
-# directly by checks.nix so adding a fixture touches one file, not three.
+# Test fixtures: skill flakes built from the `tests/fixtures/examples/example-*`
+# sources via the library's own builders. Kept out of flake.nix so the top-level
+# outputs stay structural (same rationale as tests/default.nix), and imported
+# directly by tests/default.nix so adding a fixture touches one file, not three.
 #
 # `flakeLib` is this flake's `lib` (so fixtures exercise the real builders
 # with provenance baked in); `nixpkgs` is the flake's nixpkgs input. Both
@@ -52,7 +52,7 @@ let
   # skill rebuilt with different `extraFiles` settings so the bats tests can
   # assert positive, negative, no-match, and directory-skip behaviour
   # without paying for four distinct source trees.
-  extraFilesSrc = ./example-skill-extra-files;
+  extraFilesSrc = ./fixtures/examples/example-skill-extra-files;
   extraFilesSkillName = "example-skill-extra-files";
 
   # A combination over a prefixed source: `gamma` under prefix "cx" → key
@@ -64,7 +64,7 @@ let
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-source-dir;
+          skillsDir = ./fixtures/examples/example-source-dir;
           name = "combo-src";
         };
         prefix = "cx";
@@ -83,7 +83,7 @@ let
   fixtureAmbiguousSource =
     let
       base = mkAll {
-        skillsDir = ./example-skills-dir;
+        skillsDir = ./fixtures/examples/example-skills-dir;
         name = "ambiguous-src";
       };
       forceName =
@@ -108,14 +108,14 @@ in
   # Single-skill fixture.
   fixture = mkSkill {
     skillName = "example-skill";
-    src = ./example-skill;
+    src = ./fixtures/examples/example-skill;
   };
 
   # Multi-skill fixture: directory containing alpha/ + beta/ (and a
   # not-a-skill/ subdir + a top-level README.md to exercise discovery
   # filtering).
   fixtureAll = mkAll {
-    skillsDir = ./example-skills-dir;
+    skillsDir = ./fixtures/examples/example-skills-dir;
     name = "example-skills-dir";
   };
 
@@ -125,7 +125,7 @@ in
   # while the installed identities stay bare (`alpha`, `beta`).
   fixtureAllOwner = flakeLib.mkAllSkillsFlake {
     inherit nixpkgs;
-    skillsDir = ./example-skills-dir;
+    skillsDir = ./fixtures/examples/example-skills-dir;
     source = {
       owner = "acme";
     };
@@ -135,7 +135,7 @@ in
   # `skillName` — exercises build-time frontmatter normalization.
   fixtureRename = mkSkill {
     skillName = "example-skill-renamed";
-    src = ./example-skill-rename;
+    src = ./fixtures/examples/example-skill-rename;
   };
 
   fixtureExtraFiles = mkSkill {
@@ -176,11 +176,11 @@ in
   # stays unwrapped. The multi-skill variant wraps `beta` alone.
   fixtureScriptInputs = mkSkill {
     skillName = "example-skill-script-inputs";
-    src = ./example-skill-script-inputs;
+    src = ./fixtures/examples/example-skill-script-inputs;
     scriptInputs = pkgs: [ pkgs.hello ];
   };
   fixtureAllScriptInputs = mkAll {
-    skillsDir = ./example-skills-dir;
+    skillsDir = ./fixtures/examples/example-skills-dir;
     name = "example-skills-dir-script-inputs";
     scriptInputs.beta = pkgs: [ pkgs.hello ];
   };
@@ -195,7 +195,7 @@ in
   # opted out (wrapper `namespaceFn = _: ""`) so the package key is the
   # bare `agent-skill-<renamed>`.
   fixtureAllRenamed = mkAll {
-    skillsDir = ./example-skills-dir;
+    skillsDir = ./fixtures/examples/example-skills-dir;
     name = "renamed-all";
     source = {
       owner = "nhooey";
@@ -221,7 +221,7 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "cherrypick-src";
         };
         skills = [ "alpha" ];
@@ -233,7 +233,7 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "cherrypick-px-src";
         };
         prefix = "px";
@@ -252,7 +252,7 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "exclude-src";
         };
         exclude = [ "beta" ];
@@ -264,7 +264,7 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "exclude-px-src";
         };
         prefix = "px";
@@ -282,7 +282,7 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "exclude-overlap-src";
         };
         skills = [
@@ -303,13 +303,13 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "combo-exclude-a";
         };
       }
       {
         source = mkAll {
-          skillsDir = ./example-source-dir;
+          skillsDir = ./fixtures/examples/example-source-dir;
           name = "combo-exclude-b";
         };
         prefix = "cx";
@@ -333,13 +333,13 @@ in
           sources = [
             {
               source = mkAll {
-                skillsDir = ./example-skills-dir;
+                skillsDir = ./fixtures/examples/example-skills-dir;
                 name = "combo-full-a";
               };
             }
             {
               source = mkAll {
-                skillsDir = ./example-source-dir;
+                skillsDir = ./fixtures/examples/example-source-dir;
                 name = "combo-full-b";
               };
               prefix = "cx";
@@ -359,7 +359,7 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "combo-exclude-overlap-src";
         };
         skills = [
@@ -378,7 +378,7 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "exclude-unknown-a";
         };
         exclude = [ "nonexistent" ];
@@ -393,7 +393,7 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "exclude-not-in-allowlist-a";
         };
         skills = [ "alpha" ];
@@ -409,7 +409,7 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "combo-exclude-unknown-a";
         };
       }
@@ -503,14 +503,14 @@ in
     sources = [
       {
         source = mkAll {
-          skillsDir = ./example-skills-dir;
+          skillsDir = ./fixtures/examples/example-skills-dir;
           name = "resolve-a";
         };
       }
       {
         source = mkSkill {
           skillName = "alpha";
-          src = ./example-skill;
+          src = ./fixtures/examples/example-skill;
         };
         prefix = "bx";
       }
@@ -524,7 +524,7 @@ in
   fixtureCombinationFromPack =
     let
       base = mkAll {
-        skillsDir = ./example-skills-dir;
+        skillsDir = ./fixtures/examples/example-skills-dir;
         name = "from-pack-src";
       };
       packSource = base // {
@@ -558,7 +558,7 @@ in
   # frontmatter `description`.
   fixtureLayered = mkSkill {
     skillName = "example-skill-layered";
-    src = ./example-skill-layered;
+    src = ./fixtures/examples/example-skill-layered;
     description = "Rich human-facing Nix meta description for example-skill-layered.";
     longDescription = "Extended Nix metadata description kept out of SKILL.md frontmatter.";
   };
@@ -566,7 +566,7 @@ in
   # Multi-skill fixture exercising per-skill `descriptions` and
   # `longDescriptions` overrides in `mkAllSkillsFlake`.
   fixtureAllMeta = mkAll {
-    skillsDir = ./example-skills-dir;
+    skillsDir = ./fixtures/examples/example-skills-dir;
     name = "example-skills-dir-meta";
     descriptions = {
       alpha = "Rich human-facing Nix meta description for alpha.";

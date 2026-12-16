@@ -1,19 +1,20 @@
 # Flake checks. Lifted out of flake.nix so the top-level outputs stay
-# structural. Called once per system via forAllSystems.
+# structural. Called once per system from dev/flake-module.nix.
 {
   self,
   nixpkgs,
   system,
+  flakeChecks,
 }:
 let
   pkgs = nixpkgs.legacyPackages.${system};
   lib = nixpkgs.lib;
 
-  # Test fixtures (skill flakes built from tests/example-* via the real
-  # builders). Imported here rather than threaded through flake.nix so the
-  # top-level outputs stay structural.
+  # Test fixtures (skill flakes built from tests/fixtures/examples/example-*
+  # via the real builders). Imported here rather than threaded through
+  # flake.nix so the top-level outputs stay structural.
   inherit
-    (import ./tests/fixtures.nix {
+    (import ./fixtures.nix {
       flakeLib = self.lib;
       inherit nixpkgs;
     })
@@ -112,7 +113,7 @@ let
   # its skill while its `default` / aggregate keys are filtered out.
   sourceGamma = self.lib.mkAllSkillsFlake {
     inherit nixpkgs;
-    skillsDir = ./tests/example-source-dir;
+    skillsDir = ./fixtures/examples/example-source-dir;
     name = "source-gamma";
     namespaceFn = _: "";
   };
@@ -121,7 +122,7 @@ let
   # verbatim source (gamma) + one prefixed source (fixtureAll → src-*).
   agg = self.lib.mkAggregateSkillsFlake {
     inherit nixpkgs;
-    skillsDir = ./tests/example-skills-dir;
+    skillsDir = ./fixtures/examples/example-skills-dir;
     name = "aggregate-base";
     namespaceFn = _: "";
     sources = [
@@ -135,22 +136,22 @@ let
   aggPkgs = agg.packages.${system};
 
   # The shared skill checks, and what they take from each fixture
-  # repository under tests/example-skill-checks-*.
-  skillChecks = import ./lib/skill-checks.nix { inherit pkgs; };
+  # repository under tests/fixtures/examples/example-skill-checks-*.
+  skillChecks = import ../lib/skill-checks.nix { inherit pkgs; };
   skillCheckFixtures = {
-    good = skillChecks.forRepository ./tests/example-skill-checks-good;
-    bad = skillChecks.forRepository ./tests/example-skill-checks-bad;
-    flake = skillChecks.forRepository ./tests/example-skill-checks-flake;
-    settings = skillChecks.forRepository ./tests/example-skill-checks-settings;
-    loop = skillChecks.forRepository ./tests/example-skill-checks-loop;
-    empty = skillChecks.forRepository ./tests/example-skill-checks-empty;
+    good = skillChecks.forRepository ./fixtures/examples/example-skill-checks-good;
+    bad = skillChecks.forRepository ./fixtures/examples/example-skill-checks-bad;
+    flake = skillChecks.forRepository ./fixtures/examples/example-skill-checks-flake;
+    settings = skillChecks.forRepository ./fixtures/examples/example-skill-checks-settings;
+    loop = skillChecks.forRepository ./fixtures/examples/example-skill-checks-loop;
+    empty = skillChecks.forRepository ./fixtures/examples/example-skill-checks-empty;
   };
 
-  mockHomeManager = import ./tests/modules/mock-home-manager.nix;
-  mockHomeManagerLib = import ./tests/modules/mock-home-manager-lib.nix {
+  mockHomeManager = import ./stubs/mock-home-manager.nix;
+  mockHomeManagerLib = import ./stubs/mock-home-manager-lib.nix {
     lib = nixpkgs.lib;
   };
-  mockDarwinHM = import ./tests/modules/mock-darwin.nix;
+  mockDarwinHM = import ./stubs/mock-darwin.nix;
 
   mockSkillsCatalogAlphaPath = "${alphaPkg}/share/agent-skills/alpha";
   mockSkillsCatalog =
@@ -175,8 +176,8 @@ let
       }
     ];
 
-  # Wraps a tests/checks/<name>.bats file as a flake check. The bats file
-  # loads tests/lib/bats-helpers.bash via $BATS_HELPERS and reads its
+  # Wraps a tests/integration/<name>.bats file as a flake check. The bats file
+  # loads tests/helpers/bats-helpers.bash via $BATS_HELPERS and reads its
   # inputs (store paths, app paths) from env vars passed in `env`. bats
   # gives structured TAP output and real assertion diffs on failure.
   # Runs tests within a single .bats file in parallel across NIX_BUILD_CORES
@@ -196,7 +197,7 @@ let
             pkgs.coreutils
           ]
           ++ extraInputs;
-          BATS_HELPERS = ./tests/lib/bats-helpers.bash;
+          BATS_HELPERS = ./helpers/bats-helpers.bash;
         }
         // env
       )
@@ -207,7 +208,7 @@ let
         if [ "$jobs" -gt 1 ] 2>/dev/null; then
           bats_args+=(--jobs "$jobs" --no-parallelize-across-files)
         fi
-        bats "''${bats_args[@]}" ${./tests/checks}/${name}.bats
+        bats "''${bats_args[@]}" ${./integration}/${name}.bats
         touch "$out"
       '';
 
@@ -228,7 +229,7 @@ let
           lib.escapeShellArgs (
             [
               "python3"
-              ./tests/lib/assert-file-substrings.py
+              ./helpers/assert-file-substrings.py
               "--file"
               c.file
             ]
@@ -283,7 +284,7 @@ in
   flake-checks-cli = mkBatsCheck {
     name = "flake-checks-cli";
     extraInputs = [ pkgs.git ];
-    env.FLAKE_CHECKS = lib.getExe (import ./scripts { inherit pkgs; }).flake-checks;
+    env.FLAKE_CHECKS = lib.getExe flakeChecks;
   };
 
   # `mkSkillFlake` exposes the skill under the prefixed key
@@ -417,7 +418,7 @@ in
         let
           bad = self.lib.mkAllSkillsFlake {
             inherit nixpkgs;
-            skillsDir = ./tests/example-skills-dir;
+            skillsDir = ./fixtures/examples/example-skills-dir;
             name = "invalid-rename";
             namespaceFn = _: "";
             renameFn = _: "Bad_Name";
@@ -1060,7 +1061,7 @@ in
       nested =
         (self.lib.mkAllSkillsFlake {
           inherit nixpkgs;
-          skillsDir = ./tests/example-nested-dir;
+          skillsDir = ./fixtures/examples/example-nested-dir;
           namespaceFn = _: "";
         }).packages.${system};
     in
@@ -1087,7 +1088,7 @@ in
         builtins.attrNames
           (self.lib.mkAllSkillsFlake {
             inherit nixpkgs;
-            skillsDir = ./tests/example-skills-dir;
+            skillsDir = ./fixtures/examples/example-skills-dir;
           }).packages.${system}
       )).success == false;
     msg = "namespace-null-throws: a null namespace (no source) must fail eval, not produce un-namespaced keys.";
@@ -1101,7 +1102,7 @@ in
         builtins.attrNames
           (self.lib.mkAllSkillsFlake {
             inherit nixpkgs;
-            skillsDir = ./tests/example-skills-dir;
+            skillsDir = ./fixtures/examples/example-skills-dir;
             source = {
               url = "git+file:///Users/me/myrepo";
             };
@@ -1127,8 +1128,8 @@ in
             inherit pkgs;
             name = "dup-env";
             skills = [
-              (mkDup ./tests/example-skill)
-              (mkDup ./tests/example-skill-rename)
+              (mkDup ./fixtures/examples/example-skill)
+              (mkDup ./fixtures/examples/example-skill-rename)
             ];
           }).drvPath
           true
@@ -1151,7 +1152,7 @@ in
           {
             source = self.lib.mkAllSkillsFlake {
               inherit nixpkgs;
-              skillsDir = ./tests/example-skills-dir;
+              skillsDir = ./fixtures/examples/example-skills-dir;
               name = "collide-a";
               namespaceFn = _: "";
             };
@@ -1163,7 +1164,7 @@ in
             source = self.lib.mkSkillFlake {
               inherit nixpkgs;
               skillName = "alpha";
-              src = ./tests/example-skill;
+              src = ./fixtures/examples/example-skill;
               namespaceFn = _: "x";
             };
           }
@@ -1484,24 +1485,24 @@ in
     pkgs.runCommand "skill-lint-and-preferences-tests-check"
       {
         src = lib.fileset.toSource {
-          root = ./.;
+          root = ../.;
           fileset = lib.fileset.unions [
-            ./lib/python
-            ./tests/python
-            ./tests/fixtures/skill-lint
-            ./tests/fixtures/skill-preferences
+            ../lib/python
+            ./unit
+            ./fixtures/skill-lint
+            ./fixtures/skill-preferences
           ];
         };
         nativeBuildInputs = [ pkgs.python3 ];
       }
       ''
-        python3 -I -m unittest discover -s "$src/tests/python" -v
+        python3 -I -m unittest discover -s "$src/tests/unit" -v
         touch "$out"
       '';
 
   # Unified `skill-lint` CLI against the standalone passing fixture.
   skill-lint-passing-fixture = pkgs.runCommand "skill-lint-passing-fixture-check" { } ''
-    ${lib.getExe skillChecks.programs.skill-lint} ${./tests/fixtures/skill-lint/passing/skills}
+    ${lib.getExe skillChecks.programs.skill-lint} ${./fixtures/skill-lint/passing/skills}
     touch "$out"
   '';
 
@@ -1510,9 +1511,9 @@ in
   skill-preferences-valid-fixture = self.lib.mkPreferencesCheck {
     inherit pkgs;
     name = "skill-preferences-valid-fixture";
-    skillsDir = ./tests/fixtures/skill-preferences/active-skills;
-    projectDir = ./tests/fixtures/skill-preferences/project;
-    userSkillsDir = ./tests/fixtures/skill-preferences/user-skills;
+    skillsDir = ./fixtures/skill-preferences/active-skills;
+    projectDir = ./fixtures/skill-preferences/project;
+    userSkillsDir = ./fixtures/skill-preferences/user-skills;
   };
 
   # Which checks each settings fixture gets: the settings fixture's
@@ -1524,10 +1525,10 @@ in
     let
       names = root: builtins.attrNames (skillChecks.forRepository root).checks;
       got = {
-        settings = names ./tests/example-skill-checks-settings;
-        description-off = names ./tests/example-skill-checks-description-off;
-        no-skills-folder = names ./tests/example-source-dir;
-        empty-skills-folder = names ./tests/example-skill-checks-empty;
+        settings = names ./fixtures/examples/example-skill-checks-settings;
+        description-off = names ./fixtures/examples/example-skill-checks-description-off;
+        no-skills-folder = names ./fixtures/examples/example-source-dir;
+        empty-skills-folder = names ./fixtures/examples/example-skill-checks-empty;
       };
     in
     mkEvalCheck {
@@ -1564,7 +1565,9 @@ in
     in
     mkEvalCheck {
       name = "skill-checks-bad-settings";
-      cond = fails ./tests/example-skill-checks-typo && fails ./tests/example-skill-checks-wrong-type;
+      cond =
+        fails ./fixtures/examples/example-skill-checks-typo
+        && fails ./fixtures/examples/example-skill-checks-wrong-type;
       msg =
         "skill-checks-bad-settings: `trigger-frist`, or `enable = \"no\"`, in skill-checks.toml "
         + "evaluated without an error";
@@ -1601,7 +1604,7 @@ in
             (self.lib.mkAllSkillsFlake {
               inherit nixpkgs;
               namespaceFn = _: "";
-              skillsDir = ./tests/example-skills-dir;
+              skillsDir = ./fixtures/examples/example-skills-dir;
               name = "unknown-desc";
               descriptions = {
                 no-such-skill = "boom";
@@ -1615,7 +1618,7 @@ in
             (self.lib.mkAllSkillsFlake {
               inherit nixpkgs;
               namespaceFn = _: "";
-              skillsDir = ./tests/example-skills-dir;
+              skillsDir = ./fixtures/examples/example-skills-dir;
               name = "unknown-long-desc";
               longDescriptions = {
                 no-such-skill = "boom";
@@ -1662,14 +1665,14 @@ in
     extraInputs = [ pkgs.jq ];
     env = {
       SKILL_LOCK_CHECK = lib.getExe self.packages.${system}.skill-lock-check;
-      REPO_FLAKE_LOCK = ./flake.lock;
+      REPO_FLAKE_LOCK = ../flake.lock;
     };
   };
 
   skill-lock-check-self = self.lib.mkSkillLockCheck {
     inherit pkgs;
     name = "agent-skills-nix-skill-lock";
-    lockFile = ./flake.lock;
+    lockFile = ../flake.lock;
   };
 
   # Home Manager `skills-catalog` module: eval checks (disabled + enabled),
@@ -1756,11 +1759,11 @@ in
         nativeBuildInputs = [ pkgs.coreutils ];
         DIRENV_STDLIB_FILE = "${direnvStdlibFile}";
         MOCK_CATALOG = "${mockSkillsCatalog}";
-        MANIFEST_FILE = "${./tests/fixtures/skills-catalog/skills.yaml}";
+        MANIFEST_FILE = "${./fixtures/skills-catalog/skills.yaml}";
         EXPECTED_ALPHA_TARGET = mockSkillsCatalogAlphaPath;
       }
       ''
-        bash ${./tests/skills-catalog-direnv-stdlib.sh}
+        bash ${./unit/skills-catalog-direnv-stdlib.sh}
         touch "$out"
       '';
 
@@ -1773,7 +1776,7 @@ in
   skills-manifest-schema-self = self.lib.mkSkillsManifestCheck {
     inherit pkgs;
     name = "agent-skills-nix-skills-manifest-schema";
-    manifestFile = ./.agents/skills.yaml;
+    manifestFile = ../.agents/skills.yaml;
   };
 
   # Validates valid `.agents/skills.yaml` fixtures, rejects malformed fixtures,
@@ -1787,8 +1790,8 @@ in
     ];
     env = {
       SCHEMA_FILE = "${self.lib.schemas.skillsManifest}";
-      REPO_SKILLS_YAML = "${./.agents/skills.yaml}";
-      FIXTURES_DIR = "${./tests/fixtures/skills-manifest-schema}";
+      REPO_SKILLS_YAML = "${../.agents/skills.yaml}";
+      FIXTURES_DIR = "${./fixtures/skills-manifest-schema}";
     };
   };
 }
