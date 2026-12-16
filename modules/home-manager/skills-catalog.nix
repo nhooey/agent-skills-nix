@@ -19,9 +19,9 @@
   ...
 }:
 let
-  constants = import ./lib/constants.nix;
+  constants = import ../../lib/constants.nix;
   cfg = config.programs.${constants.name}.catalog;
-  reconciler = (import ./lib/skills-catalog.nix).mkProgram { inherit pkgs; };
+  reconciler = pkgs.callPackage ../../pkgs/skills-catalog-reconcile { };
 in
 {
   options.programs.${constants.name}.catalog = {
@@ -42,7 +42,7 @@ in
     home.packages = [ reconciler ];
 
     programs.direnv.stdlib = builtins.replaceStrings [ "@reconciler@" ] [ "${reconciler}" ] (
-      builtins.readFile ./lib/direnv-skills-catalog.sh
+      builtins.readFile ../../lib/bash/direnv-skills-catalog.sh
     );
   };
 }

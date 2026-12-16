@@ -15,22 +15,35 @@ in
     { pkgs, system, ... }:
     let
       # bats + the assertion/file/support helper libraries — the same set
-      # checks.nix builds, so contributors can run the suite by hand.
+      # tests/default.nix builds, so contributors can run the suite by hand.
       batsWith = pkgs.bats.withLibraries (p: [
         p.bats-support
         p.bats-assert
         p.bats-file
       ]);
 
-      # The repository's own tools (scripts/), on the dev shell's PATH.
-      tools = import ../scripts { inherit pkgs; };
+      # Uses the caller's nix rather than pinning one, so it talks to the same
+      # daemon and store as the rest of the shell.
+      flakeChecks = pkgs.writeShellApplication {
+        name = "flake-checks";
+        runtimeInputs = [
+          pkgs.coreutils
+          pkgs.git
+          pkgs.gnused
+        ];
+        meta = {
+          description = "List this flake's checks and build them one at a time.";
+          mainProgram = "flake-checks";
+        };
+        text = builtins.readFile ../scripts/flake-checks.bash;
+      };
 
       plansPkg = inputs.declarative-plans.packages.${system}.plans;
     in
     {
       checks =
-        (import ../checks.nix {
-          inherit self system;
+        (import ../tests {
+          inherit self system flakeChecks;
           nixpkgs = inputs.nixpkgs;
         })
         // {
@@ -40,7 +53,7 @@ in
                 src = pkgs.lib.fileset.toSource {
                   root = ../.;
                   fileset = pkgs.lib.fileset.unions [
-                    ../agents/plans
+                    ../plans
                     ../.agents/skills/software-design-declarative-plan-graph.preferences.md
                   ];
                 };
@@ -98,7 +111,7 @@ in
           }
           {
             category = "ci";
-            package = tools.flake-checks;
+            package = flakeChecks;
             help = "List the flake's checks and build chosen ones (list | run <name>... | all)";
           }
           {

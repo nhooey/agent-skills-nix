@@ -3,7 +3,7 @@
 # `nix flake check` builds every check; this tool names them and builds
 # the ones you pick, so a failing bats suite reruns in seconds. The nix
 # on the caller's PATH does the work; this script only builds the
-# command lines. Wrapped by scripts/default.nix (writeShellApplication).
+# command lines. Wrapped by dev/flake-module.nix (writeShellApplication).
 
 usage() {
   cat <<'EOF'
