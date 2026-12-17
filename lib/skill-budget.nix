@@ -35,6 +35,8 @@ let
       budget ? 20000,
       mcpReserve ? 8000,
       ceiling ? null,
+      maxSkillLines ? 0,
+      maxSkillTokens ? 0,
       bytesPerToken ? 4,
     }:
     let
@@ -49,6 +51,10 @@ let
       ) "--workspace-dir ${lib.escapeShellArg "${workspaceDir}"}";
       rulesArgs = lib.concatMapStringsSep " " (f: "--rules-file ${lib.escapeShellArg "${f}"}") rulesFiles;
       ceilingArg = lib.optionalString (ceiling != null) "--ceiling ${toString ceiling}";
+      maxLinesArg = lib.optionalString (maxSkillLines > 0) "--max-skill-lines ${toString maxSkillLines}";
+      maxTokensArg = lib.optionalString (
+        maxSkillTokens > 0
+      ) "--max-skill-tokens ${toString maxSkillTokens}";
     in
     pkgs.runCommand "${name}-check" { } ''
       ${lib.getExe program} \
@@ -58,6 +64,8 @@ let
         --budget ${toString budget} \
         --mcp-reserve ${toString mcpReserve} \
         ${ceilingArg} \
+        ${maxLinesArg} \
+        ${maxTokensArg} \
         --bytes-per-token ${toString bytesPerToken} \
         >"$out"
     '';

@@ -1758,6 +1758,7 @@ in
       {
         nativeBuildInputs = [ pkgs.coreutils ];
         DIRENV_STDLIB_FILE = "${direnvStdlibFile}";
+        DEVSHELL_HINT_FILE = "${../lib/bash/devshell-skills-hint.sh}";
         MOCK_CATALOG = "${mockSkillsCatalog}";
         MANIFEST_FILE = "${./fixtures/skills-catalog/skills.yaml}";
         EXPECTED_ALPHA_TARGET = mockSkillsCatalogAlphaPath;
@@ -1794,4 +1795,237 @@ in
       FIXTURES_DIR = "${./fixtures/skills-manifest-schema}";
     };
   };
+
+  # ──────────────────────────────────────────────────────────────
+  # Pure-nixpkgs `lib.mkSkillRepoFlake`, `templates.default`, and
+  # mechanical skill checks.
+  # ──────────────────────────────────────────────────────────────
+
+  # Evaluates `lib.mkSkillRepoFlake` on the passing fixture repo, verifies
+  # `agent-skills-nixpkgs` aggregation compatibility, `formatter`, `apps`,
+  # `devShells`, default/custom `linterFragments`, `devFlake` merge (both
+  # attrset and function forms), and per-check disable toggles.
+  mk-skill-repo-flake-contract =
+    let
+      passingRepo = self.lib.mkSkillRepoFlake {
+        inherit nixpkgs;
+        src = ./fixtures/mechanical-checks/passing;
+        owner = "acme";
+        name = "agent-skills-acme-passing-all";
+        extraFiles = [ "companion.md" ];
+      };
+      aggregated = self.lib.mkAggregateSkillsFlake {
+        inherit nixpkgs;
+        name = "test-agg-compat";
+        sources = [ { source = passingRepo; } ];
+      };
+      customFragments = {
+        good-skill.rumdl = ./fixtures/mechanical-checks/passing/skills/good-skill/SKILL.md;
+      };
+      withDevFlakeAttr = self.lib.mkSkillRepoFlake {
+        inherit nixpkgs;
+        src = ./fixtures/mechanical-checks/passing;
+        owner = "acme";
+        name = "agent-skills-acme-passing-all";
+        extraFiles = [ "companion.md" ];
+        linterFragments = customFragments;
+        devFlake = {
+          devShells.${system}.citena = pkgs.mkShellNoCC { };
+          checks.${system}.custom-dev = pkgs.runCommand "custom-dev-check" { } "touch $out";
+          linterFragments.from-dev = "ok";
+        };
+      };
+      withDevFlakeFn = self.lib.mkSkillRepoFlake {
+        inherit nixpkgs;
+        src = ./fixtures/mechanical-checks/passing;
+        owner = "acme";
+        name = "agent-skills-acme-passing-all";
+        extraFiles = [ "companion.md" ];
+        devFlake =
+          { packages, ... }:
+          {
+            checks.${system}.saw-packages = pkgs.runCommand "saw-packages" { } ''
+              test -d ${packages.${system}.default}/share/agent-skills/good-skill
+              touch "$out"
+            '';
+          };
+      };
+      toggledOff = self.lib.mkSkillRepoFlake {
+        inherit nixpkgs;
+        src = ./fixtures/mechanical-checks/passing;
+        owner = "acme";
+        formatter = false;
+        apps = false;
+        devShell = false;
+        checks = {
+          packages = false;
+          shippedLinks.enable = false;
+          skillBudget.enable = false;
+          shippedScripts.enable = false;
+          publicLeak.enable = false;
+        };
+      };
+      pPkgs = passingRepo.packages.${system};
+      pChecks = passingRepo.checks.${system};
+    in
+    mkEvalCheck {
+      name = "mk-skill-repo-flake-contract";
+      cond =
+        (pPkgs ? "agent-skill-acme-good-skill")
+        && (pPkgs ? "agent-skills-acme-passing-all")
+        && (pPkgs ? "default")
+        && (passingRepo.bySkillName.${system} ? "good-skill")
+        && (aggregated.packages.${system} ? "agent-skill-acme-good-skill")
+        && (passingRepo.apps.${system} ? "default")
+        && (passingRepo.apps.${system} ? "preview")
+        && (passingRepo.apps.${system} ? "install")
+        && lib.isDerivation passingRepo.formatter.${system}
+        && (passingRepo.devShells.${system} ? "default")
+        && (pChecks ? "skill-shipped-links")
+        && (pChecks ? "skill-budget")
+        && (pChecks ? "skill-scripts")
+        && (pChecks ? "skill-public-leak")
+        && (pChecks ? "formatting")
+        && (passingRepo.linterFragments == { })
+        && (withDevFlakeAttr.linterFragments == (customFragments // { from-dev = "ok"; }))
+        && (withDevFlakeAttr.devShells.${system} ? "citena")
+        && (withDevFlakeAttr.devShells.${system} ? "default")
+        && (withDevFlakeAttr.checks.${system} ? "custom-dev")
+        && (withDevFlakeFn.checks.${system} ? "saw-packages")
+        && !(toggledOff ? formatter)
+        && !(toggledOff ? apps)
+        && !(toggledOff ? devShells)
+        && (toggledOff.checks.${system} == { });
+      msg = "mk-skill-repo-flake-contract: builder outputs, aggregation compat, devFlake merge, linterFragments, or check toggles failed";
+    };
+
+  # Builds every default check emitted by `lib.mkSkillRepoFlake` on the passing
+  # fixture repository offline.
+  mk-skill-repo-flake-passing-checks =
+    let
+      passingRepo = self.lib.mkSkillRepoFlake {
+        inherit nixpkgs;
+        src = ./fixtures/mechanical-checks/passing;
+        owner = "acme";
+        name = "agent-skills-acme-passing-all";
+        extraFiles = [ "companion.md" ];
+      };
+      c = passingRepo.checks.${system};
+    in
+    pkgs.runCommand "mk-skill-repo-flake-passing-checks" { } ''
+      test -e ${c.skill-shipped-links}
+      test -e ${c.skill-budget}
+      test -e ${c.skill-scripts}
+      test -e ${c.skill-public-leak}
+      test -e ${c.formatting}
+      test -d ${c.default}/share/agent-skills/good-skill
+      touch "$out"
+    '';
+
+  # Evaluates and builds `templates.default` (`templates/skill-repo/flake.nix`)
+  # verifying that it declares ONLY `nixpkgs` and `agent-skills-nix` inputs and
+  # that all emitted packages and checks build cleanly offline.
+  templates-default-evaluates-and-builds =
+    let
+      tplFlake = import ../templates/skill-repo/flake.nix;
+      inputNames = builtins.attrNames tplFlake.inputs;
+      tplOut = tplFlake.outputs {
+        self = ../templates/skill-repo;
+        inherit nixpkgs;
+        agent-skills-nix = self;
+      };
+      c = tplOut.checks.${system};
+    in
+    assert lib.assertMsg (
+      self.templates.default.path == ../templates/skill-repo
+    ) "templates.default.path must point to templates/skill-repo";
+    assert lib.assertMsg
+      (
+        inputNames == [
+          "agent-skills-nix"
+          "nixpkgs"
+        ]
+      )
+      "templates/skill-repo/flake.nix must declare only nixpkgs and agent-skills-nix inputs; got: ${builtins.toJSON inputNames}";
+    assert lib.assertMsg (
+      tplOut.packages.${system} ? "agent-skill-your-username-example-skill"
+      && tplOut.linterFragments == { }
+    ) "templates.default outputs missing expected package key or empty linterFragments";
+    pkgs.runCommand "templates-default-evaluates-and-builds" { } ''
+      test -e ${c.skill-shipped-links}
+      test -e ${c.skill-budget}
+      test -e ${c.skill-scripts}
+      test -e ${c.skill-public-leak}
+      test -e ${c.formatting}
+      test -d ${c.default}/share/agent-skills/example-skill
+      touch "$out"
+    '';
+
+  # Integration tests covering passing and failing fixtures for all four
+  # pure-nixpkgs mechanical skill checks.
+  mechanical-skill-checks =
+    let
+      passingRepo = self.lib.mkSkillRepoFlake {
+        inherit nixpkgs;
+        src = ./fixtures/mechanical-checks/passing;
+        owner = "acme";
+        name = "agent-skills-acme-passing-all";
+        extraFiles = [ "companion.md" ];
+      };
+      failingLinksRepo = self.lib.mkAllSkillsFlake {
+        inherit nixpkgs;
+        skillsDir = ./fixtures/mechanical-checks/failing-links/skills;
+        namespaceFn = _: "";
+      };
+      failingBudgetRepo = self.lib.mkAllSkillsFlake {
+        inherit nixpkgs;
+        skillsDir = ./fixtures/mechanical-checks/failing-budget/skills;
+        namespaceFn = _: "";
+      };
+      failingLeakRepo = self.lib.mkAllSkillsFlake {
+        inherit nixpkgs;
+        skillsDir = ./fixtures/mechanical-checks/failing-leak/skills;
+        namespaceFn = _: "";
+      };
+    in
+    mkBatsCheck {
+      name = "mechanical-skill-checks";
+      extraInputs = [ pkgs.jq ];
+      env = {
+        SHIPPED_LINKS_CHECK = lib.getExe self.packages.${system}.skill-shipped-links-check;
+        BUDGET_CHECK = lib.getExe self.packages.${system}.skill-budget-check;
+        SCRIPTS_CHECK = lib.getExe self.packages.${system}.skill-scripts-check;
+        PUBLIC_LEAK_CHECK = lib.getExe self.packages.${system}.skill-public-leak-check;
+        PASSING_PKG = "${passingRepo.packages.${system}.default}";
+        PASSING_SKILLS = "${./fixtures/mechanical-checks/passing/skills}";
+        NO_SCRIPTS_SKILLS = "${./fixtures/mechanical-checks/no-scripts/skills}";
+        FAILING_LINKS_PKG = "${failingLinksRepo.packages.${system}.default}";
+        FAILING_BUDGET_PKG = "${failingBudgetRepo.packages.${system}.default}";
+        FAILING_SCRIPTS_SKILLS = "${./fixtures/mechanical-checks/failing-scripts/skills}";
+        FAILING_LEAK_PKG = "${failingLeakRepo.packages.${system}.default}";
+      };
+    };
+
+  # Integration tests for `mkSkillRepoFlake` preview/install apps, formatter, and
+  # devShell onboarding hint.
+  mk-skill-repo-flake-apps-and-formatter =
+    let
+      passingRepo = self.lib.mkSkillRepoFlake {
+        inherit nixpkgs;
+        src = ./fixtures/mechanical-checks/passing;
+        owner = "acme";
+        name = "agent-skills-acme-passing-all";
+        extraFiles = [ "companion.md" ];
+      };
+    in
+    mkBatsCheck {
+      name = "mk-skill-repo-flake";
+      env = {
+        PREVIEW_BIN = passingRepo.apps.${system}.preview.program;
+        INSTALL_BIN = passingRepo.apps.${system}.install.program;
+        FORMATTER_BIN = lib.getExe passingRepo.formatter.${system};
+        PASSING_REPO_ROOT = "${./fixtures/mechanical-checks/passing}";
+        DEVSHELL_HOOK = passingRepo.devShells.${system}.default.shellHook;
+      };
+    };
 }

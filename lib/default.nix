@@ -60,6 +60,11 @@ in
   mkAllSkillsFlake =
     args: import ./mk-all-skills-flake.nix (args // { inherit provenance defaultSystems; });
 
+  # Pure-nixpkgs skill repository flake builder (no flake-parts, systems,
+  # devshell, or treefmt-nix required in consumers).
+  mkSkillRepoFlake =
+    args: import ./mk-skill-repo-flake.nix (args // { inherit provenance defaultSystems; });
+
   # Multi-skill env (the `pkgs.buildEnv` analogue for skills). Takes
   # already-built skill drvs — no provenance threading needed because
   # each member carries its own.
@@ -107,6 +112,39 @@ in
   # `.agents/skills/<skill>.preferences.md` files against active reconciled
   # skills' `preferences.defaults.md` schemas.
   inherit (import ./skill-preferences.nix) mkPreferencesCheck;
+
+  # Non-fatal devShell onboarding hint snippet and wrapper for contributors
+  # without the Home Manager skills catalog.
+  devShellSkillsHint = builtins.readFile ./bash/devshell-skills-hint.sh;
+  mkDevShellSkillsHint =
+    { pkgs }:
+    pkgs.writeShellApplication {
+      name = "agent-skills-devshell-hint";
+      runtimeInputs = [ ];
+      meta = {
+        description = "Emit a non-fatal onboarding hint when .agents/skills.yaml is unreconciled without Home Manager.";
+        mainProgram = "agent-skills-devshell-hint";
+      };
+      text = builtins.readFile ./bash/devshell-skills-hint.sh;
+    };
+
+  # Pure-nixpkgs mechanical skill check builders (shipped-file link integrity,
+  # shipped-script linting, and public-leak guard).
+  mkShippedLinksCheck =
+    args@{ pkgs, ... }:
+    (import ./skill-checks.nix { inherit pkgs; }).mkShippedLinksCheck (
+      builtins.removeAttrs args [ "pkgs" ]
+    );
+  mkShippedScriptsCheck =
+    args@{ pkgs, ... }:
+    (import ./skill-checks.nix { inherit pkgs; }).mkShippedScriptsCheck (
+      builtins.removeAttrs args [ "pkgs" ]
+    );
+  mkPublicLeakCheck =
+    args@{ pkgs, ... }:
+    (import ./skill-checks.nix { inherit pkgs; }).mkPublicLeakCheck (
+      builtins.removeAttrs args [ "pkgs" ]
+    );
 
   # Versioned JSON Schema 2020-12 for `.agents/skills.yaml` and offline
   # `check-jsonschema` flake check builder.
