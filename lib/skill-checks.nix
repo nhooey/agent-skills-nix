@@ -132,7 +132,149 @@ let
         mainProgram = "skill-lint";
       };
     };
+    skill-shipped-links = pkgs.writeShellApplication {
+      name = "skill-shipped-links-check";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.findutils
+        pkgs.jq
+        pkgs.lychee
+      ];
+      # lychee builds a reqwest TLS client even with --offline; in a Linux Nix
+      # build sandbox SSL_CERT_FILE is /no-cert-file.crt, which makes lychee
+      # abort before checking local files.
+      runtimeEnv = {
+        SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+      };
+      meta = {
+        description = "Verify every local Markdown link in shipped skill files resolves inside the packaged skill.";
+        mainProgram = "skill-shipped-links-check";
+      };
+      text = builtins.readFile ./bash/skill-shipped-links-check.sh;
+    };
+    skill-scripts = pkgs.writeShellApplication {
+      name = "skill-scripts-check";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.findutils
+        pkgs.gnugrep
+        pkgs.python3
+        pkgs.ruff
+        pkgs.shellcheck
+        pkgs.shfmt
+      ];
+      runtimeEnv = {
+        SKILL_SCRIPTS_RUFF_CONFIG = "${./config/skill-scripts-ruff.toml}";
+      };
+      meta = {
+        description = "Lint shipped shell and Python scripts under skills/*/scripts/ using pure nixpkgs tools.";
+        mainProgram = "skill-scripts-check";
+      };
+      text = builtins.readFile ./bash/skill-scripts-check.sh;
+    };
+    skill-public-leak = pkgs.stdenvNoCC.mkDerivation {
+      pname = "skill-public-leak-check";
+      version = "0.1.0";
+      src = ./python;
+      nativeBuildInputs = [ pkgs.makeWrapper ];
+      dontBuild = true;
+      installPhase = ''
+        install -Dm644 skill_public_leak.py "$out/lib/python/skill_public_leak.py"
+        makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/skill-public-leak-check" \
+          --add-flags "-I" \
+          --add-flags "$out/lib/python/skill_public_leak.py"
+      '';
+      meta = {
+        description = "Fail when public skill files contain host-specific home paths or configured private identifiers.";
+        mainProgram = "skill-public-leak-check";
+      };
+    };
   };
+
+  # Pure-nixpkgs mechanical check builders over packaged or source skill paths.
+  mkShippedLinksCheck =
+    {
+      skills,
+      name ? "skill-shipped-links",
+      ignorePatterns ? [ ],
+    }:
+    let
+      skillsList = if builtins.isList skills then skills else [ skills ];
+      ignoreArgs = lib.concatMap (p: [
+        "--ignore-pattern"
+        p
+      ]) ignorePatterns;
+      cmdArgs = lib.escapeShellArgs (
+        [ (lib.getExe programs.skill-shipped-links) ] ++ ignoreArgs ++ map (s: "${s}") skillsList
+      );
+    in
+    pkgs.runCommand "${name}-check" { } ''
+      ${cmdArgs} >"$out"
+    '';
+
+  mkShippedScriptsCheck =
+    {
+      skills,
+      name ? "skill-scripts",
+      shellcheckSeverity ? "style",
+      checkShfmt ? false,
+      ruffConfig ? null,
+    }:
+    let
+      skillsList = if builtins.isList skills then skills else [ skills ];
+      cmdArgs = lib.escapeShellArgs (
+        [
+          (lib.getExe programs.skill-scripts)
+          "--shellcheck-severity"
+          shellcheckSeverity
+        ]
+        ++ lib.optional checkShfmt "--check-shfmt"
+        ++ lib.optionals (ruffConfig != null) [
+          "--ruff-config"
+          "${ruffConfig}"
+        ]
+        ++ map (s: "${s}") skillsList
+      );
+    in
+    pkgs.runCommand "${name}-check" { } ''
+      ${cmdArgs} >"$out"
+    '';
+
+  mkPublicLeakCheck =
+    {
+      paths,
+      name ? "skill-public-leak",
+      checkHomePaths ? true,
+      forbiddenTerms ? [ ],
+      allowedHomeNames ? [ "Shared" ],
+      allowPatterns ? [ ],
+    }:
+    let
+      pathsList = if builtins.isList paths then paths else [ paths ];
+      cmdArgs = lib.escapeShellArgs (
+        [
+          (lib.getExe programs.skill-public-leak)
+          "--strict-home-names"
+        ]
+        ++ lib.optional (!checkHomePaths) "--no-home-paths"
+        ++ lib.concatMap (n: [
+          "--allow-home-name"
+          n
+        ]) allowedHomeNames
+        ++ lib.concatMap (t: [
+          "--forbid"
+          t
+        ]) forbiddenTerms
+        ++ lib.concatMap (p: [
+          "--allow-pattern"
+          p
+        ]) allowPatterns
+        ++ map (p: "${p}") pathsList
+      );
+    in
+    pkgs.runCommand "${name}-check" { } ''
+      ${cmdArgs} >"$out"
+    '';
 
   # The section of skill-checks.toml each check takes its settings from.
   sections = {
@@ -198,5 +340,12 @@ let
     };
 in
 {
-  inherit defaults programs forRepository;
+  inherit
+    defaults
+    programs
+    forRepository
+    mkShippedLinksCheck
+    mkShippedScriptsCheck
+    mkPublicLeakCheck
+    ;
 }

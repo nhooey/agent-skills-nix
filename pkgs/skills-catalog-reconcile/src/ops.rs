@@ -17,9 +17,9 @@ use crate::audit::{
 };
 use crate::{
     Catalog, CatalogState, DesiredLink, Manifest, Overrides, ReconcilePlan, STATE_FILE_NAME,
-    SkillEntry, cache_key_for, flake_ref_for, is_deduped, local_catalog_matches, merge_overrides,
-    parse_catalog_str, parse_manifest_str, parse_overrides_str, plan_reconcile, resolve_skills,
-    validate_catalog,
+    SkillEntry, ValidationError, cache_key_for, flake_ref_for, is_deduped, local_catalog_matches,
+    merge_overrides, parse_catalog_str, parse_manifest_str, parse_overrides_str, plan_reconcile,
+    resolve_skills, should_refresh_unpinned_cache, validate_catalog,
 };
 
 pub struct ReconcileOptions {
@@ -48,11 +48,20 @@ pub struct UpdateOptions {
     pub quiet: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogSource {
+    Explicit,
+    Tier1HomeManager,
+    Tier2Cache,
+    Tier3Fetched,
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedCatalog {
     pub catalog: Catalog,
     pub root_dir: PathBuf,
     pub store_path: String,
+    pub source: CatalogSource,
 }
 
 pub fn default_hm_catalog_dir() -> Result<PathBuf> {
@@ -86,6 +95,10 @@ pub fn default_local_overrides_path(manifest: &Path) -> PathBuf {
 }
 
 pub fn load_catalog_from_path(path: &Path) -> Result<ResolvedCatalog> {
+    load_catalog_with_source(path, CatalogSource::Explicit)
+}
+
+fn load_catalog_with_source(path: &Path, source: CatalogSource) -> Result<ResolvedCatalog> {
     let (root_dir, catalog_json) = if path.is_dir() {
         (path.to_path_buf(), path.join("catalog.json"))
     } else {
@@ -105,17 +118,22 @@ pub fn load_catalog_from_path(path: &Path) -> Result<ResolvedCatalog> {
         catalog,
         root_dir,
         store_path,
+        source,
     })
 }
 
-fn nix_build_catalog(flake_ref: &str, out_link: &Path) -> Result<()> {
+fn nix_build_catalog(flake_ref: &str, out_link: &Path, refresh: bool) -> Result<()> {
     if let Some(parent) = out_link.parent() {
         fs::create_dir_all(parent).with_context(|| {
             format!("failed to create catalog cache directory {}", parent.display())
         })?;
     }
-    let status = Command::new("nix")
-        .arg("build")
+    let mut cmd = Command::new("nix");
+    cmd.arg("build");
+    if refresh {
+        cmd.arg("--refresh");
+    }
+    let status = cmd
         .arg(flake_ref)
         .arg("--out-link")
         .arg(out_link)
@@ -125,6 +143,19 @@ fn nix_build_catalog(flake_ref: &str, out_link: &Path) -> Result<()> {
         bail!("'nix build {flake_ref}' exited with status {status}");
     }
     Ok(())
+}
+
+fn tier2_cache_path(manifest: &Manifest) -> Result<PathBuf> {
+    let cache_root = default_cache_root_dir()?;
+    let cache_key = cache_key_for(&manifest.catalog, manifest.rev.as_deref());
+    Ok(cache_root.join(cache_key))
+}
+
+fn refresh_tier2_catalog(manifest: &Manifest) -> Result<ResolvedCatalog> {
+    let cache_path = tier2_cache_path(manifest)?;
+    let flake_ref = flake_ref_for(&manifest.catalog, manifest.rev.as_deref());
+    nix_build_catalog(&flake_ref, &cache_path, true)?;
+    load_catalog_with_source(&cache_path, CatalogSource::Tier3Fetched)
 }
 
 /// 3-tier catalog resolution:
@@ -139,24 +170,22 @@ pub fn resolve_catalog(
     no_fetch: bool,
 ) -> Result<ResolvedCatalog> {
     if let Some(path) = explicit_catalog {
-        return load_catalog_from_path(path);
+        return load_catalog_with_source(path, CatalogSource::Explicit);
     }
 
     // Tier 1: Local HM catalog
     let hm_dir = default_hm_catalog_dir()?;
     if hm_dir.join("catalog.json").is_file()
-        && let Ok(resolved) = load_catalog_from_path(&hm_dir)
+        && let Ok(resolved) = load_catalog_with_source(&hm_dir, CatalogSource::Tier1HomeManager)
         && local_catalog_matches(&resolved.catalog, manifest)
     {
         return Ok(resolved);
     }
 
     // Tier 2: Shared remote cache
-    let cache_root = default_cache_root_dir()?;
-    let cache_key = cache_key_for(&manifest.catalog, manifest.rev.as_deref());
-    let cache_path = cache_root.join(&cache_key);
+    let cache_path = tier2_cache_path(manifest)?;
     if cache_path.join("catalog.json").is_file()
-        && let Ok(resolved) = load_catalog_from_path(&cache_path)
+        && let Ok(resolved) = load_catalog_with_source(&cache_path, CatalogSource::Tier2Cache)
     {
         return Ok(resolved);
     }
@@ -164,8 +193,8 @@ pub fn resolve_catalog(
     // Tier 3: Explicit remote fetch
     if fetch && !no_fetch {
         let flake_ref = flake_ref_for(&manifest.catalog, manifest.rev.as_deref());
-        nix_build_catalog(&flake_ref, &cache_path)?;
-        return load_catalog_from_path(&cache_path);
+        nix_build_catalog(&flake_ref, &cache_path, false)?;
+        return load_catalog_with_source(&cache_path, CatalogSource::Tier3Fetched);
     }
 
     let rev_note = match &manifest.rev {
@@ -412,6 +441,7 @@ pub fn run_reconcile(opts: ReconcileOptions) -> Result<()> {
     })?;
     let manifest = parse_manifest_str(&manifest_text)?;
 
+    let fetch_enabled = opts.fetch && !opts.no_fetch;
     let resolved_cat = resolve_catalog(
         opts.catalog.as_deref(),
         &manifest,
@@ -419,7 +449,32 @@ pub fn run_reconcile(opts: ReconcileOptions) -> Result<()> {
         opts.no_fetch,
     )?;
 
-    run_reconcile_with_catalog(&resolved_cat, &manifest, &opts)
+    match run_reconcile_with_catalog(&resolved_cat, &manifest, &opts) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            let from_cached_tier = matches!(
+                resolved_cat.source,
+                CatalogSource::Tier2Cache | CatalogSource::Tier1HomeManager
+            );
+            let should_retry = err.downcast_ref::<ValidationError>().is_some_and(|v| {
+                should_refresh_unpinned_cache(v, &manifest, from_cached_tier, fetch_enabled)
+            });
+            if !should_retry {
+                return Err(err);
+            }
+
+            if !opts.quiet {
+                eprintln!(
+                    "agent-skills-catalog-reconcile: cached catalog missing requested \
+                     skills or families; refreshing {} once",
+                    manifest.catalog
+                );
+            }
+
+            let refreshed_cat = refresh_tier2_catalog(&manifest)?;
+            run_reconcile_with_catalog(&refreshed_cat, &manifest, &opts)
+        }
+    }
 }
 
 pub fn verify_catalog(path: &Path) -> Result<()> {
@@ -577,7 +632,7 @@ pub fn run_update(opts: UpdateOptions) -> Result<String> {
         Some(path) => (load_catalog_from_path(path)?, false),
         None => {
             let flake_ref = flake_ref_for(&manifest.catalog, target_rev);
-            nix_build_catalog(&flake_ref, &staging_link)?;
+            nix_build_catalog(&flake_ref, &staging_link, false)?;
             (load_catalog_from_path(&staging_link)?, true)
         }
     };

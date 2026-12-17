@@ -697,3 +697,257 @@ fn reconciler_completes_well_under_100_ms() {
         "expected steady-state run under 100 ms, got min {min_ms} ms"
     );
 }
+
+fn build_v2_catalog(fx: &Fixture) -> (PathBuf, PathBuf) {
+    let store_v2 = fx._tmp.path().join("mock-store-refresh");
+    let cat_v2 = fx._tmp.path().join("catalog-refresh");
+    fs::create_dir_all(cat_v2.join("skills")).unwrap();
+
+    for (name, body) in [
+        ("alpha-skill", "---\nname: alpha-skill\n---\nAlpha body\n"),
+        ("beta-skill", "---\nname: beta-skill\n---\nBeta body\n"),
+        ("delta-skill", "---\nname: delta-skill\n---\nDelta body\n"),
+    ] {
+        let dir = store_v2.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), body).unwrap();
+        symlink(&dir, cat_v2.join("skills").join(name)).unwrap();
+    }
+
+    let cat_v2_json = serde_json::json!({
+        "version": 1,
+        "catalog_url": "github:nhooey/agent-skills-nixpkgs",
+        "rev": "cccc333",
+        "skills": {
+            "alpha-skill": { "path": "skills/alpha-skill", "storePath": store_v2.join("alpha-skill") },
+            "beta-skill": { "path": "skills/beta-skill", "storePath": store_v2.join("beta-skill") },
+            "delta-skill": { "path": "skills/delta-skill", "storePath": store_v2.join("delta-skill") },
+        },
+        "families": {
+            "applications": ["alpha-skill", "beta-skill"],
+            "brand-new-family": ["delta-skill"],
+        },
+    });
+    fs::write(
+        cat_v2.join("catalog.json"),
+        serde_json::to_string_pretty(&cat_v2_json).unwrap(),
+    )
+    .unwrap();
+
+    (store_v2, cat_v2)
+}
+
+fn install_stub_nix(root: &Path, target_catalog: &Path) -> (PathBuf, PathBuf) {
+    let stub_bin = root.join("stub-bin");
+    let log_file = root.join("nix-invocations.log");
+    fs::create_dir_all(&stub_bin).unwrap();
+    let nix_path = stub_bin.join("nix");
+    let script = format!(
+        "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" >> \"{}\"\nout_link=\"\"\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    --out-link) out_link=\"$2\"; shift 2 ;;\n    *) shift ;;\n  esac\ndone\nrm -rf \"$out_link\"\nln -s \"{}\" \"$out_link\"\n",
+        log_file.display(),
+        target_catalog.display(),
+    );
+    fs::write(&nix_path, script).unwrap();
+    fs::set_permissions(&nix_path, fs::Permissions::from_mode(0o755)).unwrap();
+    (stub_bin, log_file)
+}
+
+fn path_with_prefix(prefix: &Path) -> String {
+    let current = std::env::var("PATH").unwrap_or_default();
+    format!("{}:{current}", prefix.display())
+}
+
+#[test]
+fn unpinned_tier2_cache_refreshes_once_on_unknown_skill_and_unknown_family() {
+    let fx = Fixture::new();
+    let (store_v2, cat_v2) = build_v2_catalog(&fx);
+    let (stub_bin, log_file) = install_stub_nix(fx._tmp.path(), &cat_v2);
+
+    // Seed stale unpinned Tier 2 cache (no Tier 1 HM catalog).
+    let cache_dir = fx
+        .xdg_cache
+        .join("agent-skills-catalog")
+        .join("github_nhooey_agent-skills-nixpkgs@latest");
+    fs::create_dir_all(cache_dir.parent().unwrap()).unwrap();
+    symlink(&fx.catalog_dir, &cache_dir).unwrap();
+
+    // 1. UnknownSkills triggers one Tier 3 refresh retry and succeeds.
+    fx.write_manifest("extra:\n  - delta-skill\n");
+    let out = fx
+        .cmd()
+        .env("PATH", path_with_prefix(&stub_bin))
+        .arg("--fetch")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("run reconciler with unknown skill refresh");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        fs::read_link(fx.target("delta-skill")).unwrap(),
+        store_v2.join("delta-skill")
+    );
+    let log_text = fs::read_to_string(&log_file).unwrap();
+    let calls: Vec<&str> = log_text.lines().collect();
+    assert_eq!(calls.len(), 1, "expected 1 nix refresh call, got: {calls:?}");
+    assert!(
+        calls[0].contains("build") && calls[0].contains("--refresh"),
+        "expected nix build --refresh, got: {}",
+        calls[0]
+    );
+
+    // 2. Re-seed stale cache and verify UnknownFamilies also refreshes once and succeeds.
+    fs::remove_file(&cache_dir).unwrap();
+    symlink(&fx.catalog_dir, &cache_dir).unwrap();
+    fs::remove_file(&log_file).unwrap();
+    fx.write_manifest("family: brand-new-family\n");
+
+    let fam_out = fx
+        .cmd()
+        .env("PATH", path_with_prefix(&stub_bin))
+        .arg("--fetch")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("run reconciler with unknown family refresh");
+    assert!(
+        fam_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&fam_out.stderr)
+    );
+    assert_eq!(
+        fs::read_link(fx.target("delta-skill")).unwrap(),
+        store_v2.join("delta-skill")
+    );
+    let fam_log = fs::read_to_string(&log_file).unwrap();
+    assert_eq!(fam_log.lines().count(), 1);
+
+    // 3. Skill missing even after refresh fails after exactly one retry (no loop).
+    fs::remove_file(&cache_dir).unwrap();
+    symlink(&fx.catalog_dir, &cache_dir).unwrap();
+    fs::remove_file(&log_file).unwrap();
+    fx.write_manifest("extra:\n  - still-missing-skill\n");
+
+    let miss_out = fx
+        .cmd()
+        .env("PATH", path_with_prefix(&stub_bin))
+        .arg("--fetch")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("run reconciler with persistently missing skill");
+    assert!(!miss_out.status.success());
+    let miss_err = String::from_utf8_lossy(&miss_out.stderr);
+    assert!(
+        miss_err.contains("unknown skill(s) in catalog: still-missing-skill"),
+        "unexpected stderr: {miss_err}"
+    );
+    let miss_log = fs::read_to_string(&log_file).unwrap();
+    assert_eq!(
+        miss_log.lines().count(),
+        1,
+        "must retry exactly once, got: {miss_log}"
+    );
+}
+
+#[test]
+fn pinned_tier2_cache_and_no_fetch_never_refresh_and_auto_fetch_env_works() {
+    let fx = Fixture::new();
+    let (store_v2, cat_v2) = build_v2_catalog(&fx);
+    let (stub_bin, log_file) = install_stub_nix(fx._tmp.path(), &cat_v2);
+
+    // Seed pinned Tier 2 cache.
+    let pinned_cache = fx
+        .xdg_cache
+        .join("agent-skills-catalog")
+        .join("github_nhooey_agent-skills-nixpkgs@aaaa111");
+    fs::create_dir_all(pinned_cache.parent().unwrap()).unwrap();
+    symlink(&fx.catalog_dir, &pinned_cache).unwrap();
+
+    // Pinned manifest must NOT refresh even with --fetch.
+    fx.write_manifest("rev: aaaa111\nextra:\n  - delta-skill\n");
+    let pinned_out = fx
+        .cmd()
+        .env("PATH", path_with_prefix(&stub_bin))
+        .arg("--fetch")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("run pinned reconciler");
+    assert!(!pinned_out.status.success());
+    assert!(
+        !log_file.exists(),
+        "pinned Tier 2 cache must never invoke nix build"
+    );
+
+    // Seed stale unpinned Tier 2 cache.
+    let unpinned_cache = fx
+        .xdg_cache
+        .join("agent-skills-catalog")
+        .join("github_nhooey_agent-skills-nixpkgs@latest");
+    symlink(&fx.catalog_dir, &unpinned_cache).unwrap();
+    fx.write_manifest("extra:\n  - delta-skill\n");
+
+    // Explicit --no-fetch overrides AGENT_SKILLS_AUTO_FETCH=1 and never calls nix.
+    let no_fetch_out = fx
+        .cmd()
+        .env("PATH", path_with_prefix(&stub_bin))
+        .env("AGENT_SKILLS_AUTO_FETCH", "1")
+        .arg("--no-fetch")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("run --no-fetch with AGENT_SKILLS_AUTO_FETCH=1");
+    assert!(!no_fetch_out.status.success());
+    assert!(
+        !log_file.exists(),
+        "--no-fetch must override AGENT_SKILLS_AUTO_FETCH=1"
+    );
+
+    // AGENT_SKILLS_AUTO_FETCH=1 without explicit --fetch/--no-fetch enables refresh retry.
+    let env_out = fx
+        .cmd()
+        .env("PATH", path_with_prefix(&stub_bin))
+        .env("AGENT_SKILLS_AUTO_FETCH", "1")
+        .arg("--manifest")
+        .arg(fx.repo_dir.join(".agents/skills.yaml"))
+        .arg("--target")
+        .arg(fx.repo_dir.join(".agents/skills"))
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("run with AGENT_SKILLS_AUTO_FETCH=1");
+    assert!(
+        env_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&env_out.stderr)
+    );
+    assert_eq!(
+        fs::read_link(fx.target("delta-skill")).unwrap(),
+        store_v2.join("delta-skill")
+    );
+    assert_eq!(fs::read_to_string(&log_file).unwrap().lines().count(), 1);
+}

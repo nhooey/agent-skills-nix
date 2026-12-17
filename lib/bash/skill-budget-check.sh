@@ -22,6 +22,9 @@ Options:
   --mcp-reserve <tokens>   Tokens reserved for eager MCP schemas (default: 8000).
   --ceiling <tokens>       Explicit ceiling for skills + rules
                            (default: budget - mcp-reserve).
+  --max-skill-lines <n>    Maximum lines allowed per SKILL.md (default: 0, off).
+  --max-skill-tokens <n>   Maximum estimated tokens allowed per SKILL.md
+                           (default: 0, off).
   --bytes-per-token <n>    Deterministic UTF-8 bytes per token divisor (default: 4).
   --json                   Emit machine-readable JSON report.
   --help                   Show this help text and exit.
@@ -42,6 +45,8 @@ rules_files=()
 budget=20000
 mcp_reserve=8000
 ceiling=""
+max_skill_lines=0
+max_skill_tokens=0
 bytes_per_token=4
 json_output=false
 
@@ -95,6 +100,22 @@ while [ $# -gt 0 ]; do
     ceiling=$2
     shift 2
     ;;
+  --max-skill-lines)
+    [ $# -ge 2 ] || {
+      echo "skill-budget-check: --max-skill-lines requires an argument" >&2
+      exit 2
+    }
+    max_skill_lines=$2
+    shift 2
+    ;;
+  --max-skill-tokens)
+    [ $# -ge 2 ] || {
+      echo "skill-budget-check: --max-skill-tokens requires an argument" >&2
+      exit 2
+    }
+    max_skill_tokens=$2
+    shift 2
+    ;;
   --bytes-per-token)
     [ $# -ge 2 ] || {
       echo "skill-budget-check: --bytes-per-token requires an argument" >&2
@@ -133,6 +154,14 @@ if ! is_non_negative_int "$mcp_reserve"; then
 fi
 if [ -n "$ceiling" ] && ! is_non_negative_int "$ceiling"; then
   echo "skill-budget-check: --ceiling must be a non-negative integer, got: $ceiling" >&2
+  exit 2
+fi
+if ! is_non_negative_int "$max_skill_lines"; then
+  echo "skill-budget-check: --max-skill-lines must be a non-negative integer, got: $max_skill_lines" >&2
+  exit 2
+fi
+if ! is_non_negative_int "$max_skill_tokens"; then
+  echo "skill-budget-check: --max-skill-tokens must be a non-negative integer, got: $max_skill_tokens" >&2
   exit 2
 fi
 if ! is_positive_int "$bytes_per_token"; then
@@ -217,10 +246,22 @@ for md in "${skill_md_files[@]}"; do
     echo "skill-budget-check: failed to parse YAML frontmatter in $md: $fm" >&2
     exit 2
   fi
+  # Measure full SKILL.md bytes and exact line count without depending on
+  # trailing-newline quirks.
+  file_metrics=$(jq --raw-input --slurp --compact-output --argjson div "$bytes_per_token" '
+    utf8bytelength as $bytes
+    | (if length == 0 then 0 else split("\n") | if last == "" then length - 1 else length end end) as $lines
+    | {
+        file_bytes: $bytes,
+        file_lines: $lines,
+        file_tokens: ((($bytes + $div - 1) / $div) | floor)
+      }
+  ' <"$md")
   if ! entry=$(jq --compact-output \
     --arg folder "$skill_folder" \
     --arg path "$md" \
-    --argjson div "$bytes_per_token" '
+    --argjson div "$bytes_per_token" \
+    --argjson metrics "$file_metrics" '
     if type != "object" then
       error("frontmatter is not a YAML mapping")
     elif (.description | type) != "string" then
@@ -232,7 +273,10 @@ for md in "${skill_md_files[@]}"; do
           name: $name,
           path: $path,
           bytes: $bytes,
-          tokens: ((($bytes + $div - 1) / $div) | floor)
+          tokens: ((($bytes + $div - 1) / $div) | floor),
+          file_bytes: $metrics.file_bytes,
+          file_lines: $metrics.file_lines,
+          file_tokens: $metrics.file_tokens
         }
     end
   ' <<<"$fm" 2>&1); then
@@ -268,6 +312,8 @@ report=$(jq --null-input \
   --argjson budget "$budget" \
   --argjson mcp_reserve "$mcp_reserve" \
   --argjson ceiling "$ceiling" \
+  --argjson max_skill_lines "$max_skill_lines" \
+  --argjson max_skill_tokens "$max_skill_tokens" \
   --argjson bytes_per_token "$bytes_per_token" \
   --argjson skills "$skills_json" \
   --argjson rules "$rules_json" '
@@ -279,21 +325,40 @@ report=$(jq --null-input \
   | ($used_tokens + $mcp_reserve) as $total_with_mcp
   | (if $used_tokens > $ceiling then $used_tokens - $ceiling else 0 end) as $over_by
   | ([
+      ($sorted_skills[] | select($max_skill_lines > 0 and .file_lines > $max_skill_lines) | {
+        skill: .name,
+        metric: "lines",
+        actual: .file_lines,
+        limit: $max_skill_lines,
+        over_by: (.file_lines - $max_skill_lines)
+      }),
+      ($sorted_skills[] | select($max_skill_tokens > 0 and .file_tokens > $max_skill_tokens) | {
+        skill: .name,
+        metric: "tokens",
+        actual: .file_tokens,
+        limit: $max_skill_tokens,
+        over_by: (.file_tokens - $max_skill_tokens)
+      })
+    ] | sort_by(.skill, .metric)) as $skill_md_violations
+  | ([
       { name: "skills", tokens: $skills_tokens, count: ($sorted_skills | length) },
       { name: "rules", tokens: $rules_tokens, count: ($sorted_rules | length) },
       { name: "mcp-reserve", tokens: $mcp_reserve, count: null }
     ] | sort_by(-.tokens, .name)) as $categories
   | {
-      status: (if $over_by > 0 then "FAIL" else "PASS" end),
+      status: (if ($over_by > 0) or (($skill_md_violations | length) > 0) then "FAIL" else "PASS" end),
       budget: $budget,
       mcp_reserve: $mcp_reserve,
       ceiling: $ceiling,
+      max_skill_lines: $max_skill_lines,
+      max_skill_tokens: $max_skill_tokens,
       bytes_per_token: $bytes_per_token,
       skills_tokens: $skills_tokens,
       rules_tokens: $rules_tokens,
       used_tokens: $used_tokens,
       total_with_mcp: $total_with_mcp,
       over_by: $over_by,
+      skill_md_violations: $skill_md_violations,
       categories: $categories,
       skills: $sorted_skills,
       rules: $sorted_rules
@@ -304,11 +369,20 @@ if [ "$json_output" = true ]; then
   jq '.' <<<"$report"
 else
   jq --raw-output '
-    (if .status == "PASS" then
+    .max_skill_lines as $max_lines
+    | .max_skill_tokens as $max_tokens
+    | (if .status == "PASS" then
       "Startup token budget: PASS (\(.used_tokens) / \(.ceiling) tokens; total \(.total_with_mcp) / \(.budget) with \(.mcp_reserve) MCP reserve; \(.bytes_per_token) bytes/token)"
-    else
+    elif .over_by > 0 then
       "Startup token budget: FAIL (\(.used_tokens) / \(.ceiling) tokens, over ceiling by \(.over_by); total \(.total_with_mcp) / \(.budget) with \(.mcp_reserve) MCP reserve; \(.bytes_per_token) bytes/token)"
+    else
+      "Skill budget: FAIL (\(.skill_md_violations | length) SKILL.md violation(s); startup \(.used_tokens) / \(.ceiling) tokens; \(.bytes_per_token) bytes/token)"
     end),
+    (if (.skill_md_violations | length) > 0 then
+      "",
+      "SKILL.md budget violations:",
+      (.skill_md_violations[] | "  \(.skill): SKILL.md has \(.actual) \(.metric), over limit \(.limit) by \(.over_by)")
+    else empty end),
     "",
     "Categories (by tokens):",
     (.categories[] |
@@ -323,7 +397,13 @@ else
     (if (.skills | length) > 0 then
       "",
       "Skills (by tokens):",
-      (.skills[] | "  \(.tokens)  \(.name) (\(.bytes) bytes)")
+      (.skills[] |
+        if ($max_lines > 0) or ($max_tokens > 0) then
+          "  \(.tokens)  \(.name) (\(.bytes) frontmatter bytes; SKILL.md: \(.file_lines) lines, \(.file_tokens) tokens)"
+        else
+          "  \(.tokens)  \(.name) (\(.bytes) bytes)"
+        end
+      )
     else empty end),
     (if (.rules | length) > 0 then
       "",

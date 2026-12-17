@@ -71,6 +71,15 @@
 
         # The shared skill checks for skill repositories.
         flakeModules.skillChecks = ./lib/skill-checks-flake-module.nix;
+
+        # Minimal pure-nixpkgs skill repository flake template.
+        templates = rec {
+          skill-repo = {
+            path = ./templates/skill-repo;
+            description = "Minimal pure-nixpkgs skill repository built with lib.mkSkillRepoFlake";
+          };
+          default = skill-repo;
+        };
       };
 
       perSystem =
@@ -108,12 +117,18 @@
           };
 
           # Unified skill linter (`Related skills` completeness and preference schemas).
-          skillLint = (import ./lib/skill-checks.nix { inherit pkgs; }).programs.skill-lint;
+          skillChecksSet = import ./lib/skill-checks.nix { inherit pkgs; };
+          skillLint = skillChecksSet.programs.skill-lint;
           skillLintApp = {
             type = "app";
             program = "${skillLint}/bin/skill-lint";
             meta.description = skillLint.meta.description;
           };
+
+          # Pure-nixpkgs mechanical skill checks exposed as packages and apps.
+          skillShippedLinksCheck = skillChecksSet.programs.skill-shipped-links;
+          skillScriptsCheck = skillChecksSet.programs.skill-scripts;
+          skillPublicLeakCheck = skillChecksSet.programs.skill-public-leak;
 
           # Skill preferences resolver and schema validator against active skills.
           skillPreferencesCheck = (import ./lib/skill-preferences.nix).mkProgram { inherit pkgs; };
@@ -128,6 +143,21 @@
             skill-budget-check = skillBudgetCheckApp;
             skill-lock-check = skillLockCheckApp;
             skill-lint = skillLintApp;
+            skill-shipped-links-check = {
+              type = "app";
+              program = "${skillShippedLinksCheck}/bin/skill-shipped-links-check";
+              meta.description = skillShippedLinksCheck.meta.description;
+            };
+            skill-scripts-check = {
+              type = "app";
+              program = "${skillScriptsCheck}/bin/skill-scripts-check";
+              meta.description = skillScriptsCheck.meta.description;
+            };
+            skill-public-leak-check = {
+              type = "app";
+              program = "${skillPublicLeakCheck}/bin/skill-public-leak-check";
+              meta.description = skillPublicLeakCheck.meta.description;
+            };
             skill-preferences-check = skillPreferencesCheckApp;
             skills-catalog-reconcile = skillsCatalogReconcileApp;
             reconcile = reconcileFetchApp;
@@ -136,6 +166,9 @@
           packages.skill-budget-check = skillBudgetCheck;
           packages.skill-lock-check = skillLockCheck;
           packages.skill-lint = skillLint;
+          packages.skill-shipped-links-check = skillShippedLinksCheck;
+          packages.skill-scripts-check = skillScriptsCheck;
+          packages.skill-public-leak-check = skillPublicLeakCheck;
           packages.skill-preferences-check = skillPreferencesCheck;
           packages.skills-catalog-reconcile = skillsCatalogReconcile;
         };

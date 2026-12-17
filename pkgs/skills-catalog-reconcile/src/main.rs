@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 use agent_skills_catalog_reconcile::ops::{
     ReconcileOptions, UpdateOptions, run_diff, run_reconcile, run_update, verify_catalog,
 };
+use agent_skills_catalog_reconcile::{AUTO_FETCH_ENV_VAR, effective_fetch_enabled};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -158,18 +159,22 @@ fn main() -> ExitCode {
             quiet,
         })
         .map(|out| print!("{out}")),
-        None => run_reconcile(ReconcileOptions {
-            manifest: cli.manifest,
-            catalog: cli.catalog,
-            target: cli.target,
-            home_skills: cli.home_skills,
-            local_overrides: cli.local_overrides,
-            user_overrides: cli.user_overrides,
-            check: cli.check,
-            fetch: cli.fetch,
-            no_fetch: cli.no_fetch,
-            quiet: cli.quiet,
-        }),
+        None => {
+            let env_auto_fetch = std::env::var(AUTO_FETCH_ENV_VAR).ok();
+            let fetch = effective_fetch_enabled(cli.fetch, cli.no_fetch, env_auto_fetch.as_deref());
+            run_reconcile(ReconcileOptions {
+                manifest: cli.manifest,
+                catalog: cli.catalog,
+                target: cli.target,
+                home_skills: cli.home_skills,
+                local_overrides: cli.local_overrides,
+                user_overrides: cli.user_overrides,
+                check: cli.check,
+                fetch,
+                no_fetch: cli.no_fetch,
+                quiet: cli.quiet,
+            })
+        }
     };
 
     match result {

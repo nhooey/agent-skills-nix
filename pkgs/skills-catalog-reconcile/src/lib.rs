@@ -12,6 +12,7 @@ use thiserror::Error;
 
 pub const DEFAULT_CATALOG_URL: &str = "github:nhooey/agent-skills-nixpkgs";
 pub const STATE_FILE_NAME: &str = ".agent-skills-catalog-state.json";
+pub const AUTO_FETCH_ENV_VAR: &str = "AGENT_SKILLS_AUTO_FETCH";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillEntry {
@@ -325,6 +326,41 @@ pub fn merge_overrides(layers: &[Overrides]) -> BTreeSet<String> {
         .iter()
         .flat_map(|o| o.exclude.iter().cloned())
         .collect()
+}
+
+/// Resolves whether Tier 3 remote fetching is enabled from CLI flags and the
+/// `AGENT_SKILLS_AUTO_FETCH` environment variable. Explicit `--no-fetch`
+/// always wins over `AGENT_SKILLS_AUTO_FETCH=1`.
+pub fn effective_fetch_enabled(
+    fetch_flag: bool,
+    no_fetch_flag: bool,
+    auto_fetch_env: Option<&str>,
+) -> bool {
+    if no_fetch_flag {
+        false
+    } else if fetch_flag {
+        true
+    } else {
+        auto_fetch_env == Some("1")
+    }
+}
+
+/// Returns true when a validation error may come from a stale unpinned cached
+/// catalog missing newly added skills or families, so one Tier 3 refresh retry
+/// is warranted.
+pub fn should_refresh_unpinned_cache(
+    err: &ValidationError,
+    manifest: &Manifest,
+    from_cached_tier: bool,
+    fetch_enabled: bool,
+) -> bool {
+    from_cached_tier
+        && fetch_enabled
+        && manifest.rev.is_none()
+        && matches!(
+            err,
+            ValidationError::UnknownSkills(_) | ValidationError::UnknownFamilies { .. }
+        )
 }
 
 /// Checks whether a local Tier 1 Home Manager catalog satisfies the manifest's
@@ -697,5 +733,65 @@ mod tests {
         assert_eq!(plan.skipped_dedup, vec!["beta"]);
         assert_eq!(plan.skipped_excluded, vec!["alpha"]);
         assert_eq!(plan.conflict_non_symlinks, vec!["gamma"]);
+    }
+
+    #[test]
+    fn resolves_effective_fetch_from_flags_and_env() {
+        assert!(!effective_fetch_enabled(false, false, None));
+        assert!(!effective_fetch_enabled(false, false, Some("0")));
+        assert!(effective_fetch_enabled(false, false, Some("1")));
+        assert!(effective_fetch_enabled(true, false, None));
+        assert!(effective_fetch_enabled(true, false, Some("0")));
+        assert!(!effective_fetch_enabled(false, true, Some("1")));
+        assert!(!effective_fetch_enabled(true, true, Some("1")));
+    }
+
+    #[test]
+    fn decides_unpinned_cache_refresh_only_for_unknown_skills_or_families() {
+        let unpinned = parse_manifest_str("family: apps\n").unwrap();
+        let pinned = parse_manifest_str("rev: abc1234\nfamily: apps\n").unwrap();
+        let unknown_skill = ValidationError::UnknownSkills("new-skill".to_string());
+        let unknown_family = ValidationError::UnknownFamilies {
+            unknown: "new-fam".to_string(),
+            known: "apps".to_string(),
+        };
+        let invalid_manifest = ValidationError::InvalidManifest("bad".to_string());
+
+        assert!(should_refresh_unpinned_cache(
+            &unknown_skill,
+            &unpinned,
+            true,
+            true
+        ));
+        assert!(should_refresh_unpinned_cache(
+            &unknown_family,
+            &unpinned,
+            true,
+            true
+        ));
+        assert!(!should_refresh_unpinned_cache(
+            &invalid_manifest,
+            &unpinned,
+            true,
+            true
+        ));
+        assert!(!should_refresh_unpinned_cache(
+            &unknown_skill,
+            &pinned,
+            true,
+            true
+        ));
+        assert!(!should_refresh_unpinned_cache(
+            &unknown_skill,
+            &unpinned,
+            false,
+            true
+        ));
+        assert!(!should_refresh_unpinned_cache(
+            &unknown_skill,
+            &unpinned,
+            true,
+            false
+        ));
     }
 }

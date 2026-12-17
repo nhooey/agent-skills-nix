@@ -93,6 +93,7 @@ in
 
       devshells.default = {
         inherit name;
+        devshell.startup.skills-hint.text = self.lib.devShellSkillsHint;
         packages = [
           batsWith
           plansPkg
