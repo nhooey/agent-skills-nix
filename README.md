@@ -39,7 +39,7 @@ A per-skill `flake.nix` is ten lines:
 }
 ```
 
-That gives you, for each system in the default [`nix-systems/default`][nix-systems] set:
+That gives you, for each system in `defaultSystems` (the [`nix-systems/default`][nix-systems] set minus `x86_64-darwin`, dropped by Nixpkgs 26.11):
 
 ```sh
 nix run .#preview   -- --scope=personal              # preview at $HOME/.claude/skills/
@@ -86,7 +86,7 @@ agent-skills-nix.lib.mkSkillFlake {
 | `nixpkgs`     | yes      | —                                                                    | The consumer's `nixpkgs` flake input. Passed in so the consumer controls pinning. |
 | `skillName`   | yes      | —                                                                    | String. The skill's name (e.g. `"nix-flakes"`), before any `renameFn`. The installed `SKILL.md` frontmatter `name:` is **normalized** to the effective name at build time. |
 | `src`         | yes      | —                                                                    | Path to the skill directory (typically `./.` from the per-skill `flake.nix`). |
-| `systems`     | no       | `import systems` — the [`nix-systems/default`][nix-systems] input | Systems to build for. Override the `systems` input or pass an explicit list — see [Overriding the target systems](#overriding-the-target-systems). |
+| `systems`     | no       | `defaultSystems` — the [`nix-systems/default`][nix-systems] input minus `x86_64-darwin` | Systems to build for. Override the `systems` input or pass an explicit list — see [Overriding the target systems](#overriding-the-target-systems). |
 | `description` | no       | `"Claude Code skill: ${skillName}"`                                  | `meta.description` on the skill derivation. |
 | `version`     | no       | `"0.1.0"`                                                            | Skill package version. |
 | `extraDirs`   | no       | `[ ]`                                                                | Additional top-level directories from `src` to ship into the install. Use for upstream skills with non-standard layouts. Missing dirs are silently ignored. |
@@ -120,7 +120,7 @@ Returns an attrset suitable for use as a flake's `outputs`:
 
 ### Overriding the target systems
 
-By default every builder fans out over the [`nix-systems/default`][nix-systems] set — the library never hardcodes a platform list.
+By default every builder fans out over the [`nix-systems/default`][nix-systems] set minus `x86_64-darwin` (dropped by Nixpkgs 26.11) — the library never hardcodes a platform list.
 Retarget it without forking by pointing agent-skills-nix's `systems` input at your own:
 
 ```nix
@@ -210,7 +210,7 @@ agent-skills-nix.lib.mkAllSkillsFlake {
 |--------------|----------|----------------------------------------------------------------------|---------|
 | `nixpkgs`    | yes      | —                                                                    | The consumer's `nixpkgs` flake input. |
 | `skillsDir`  | yes      | —                                                                    | Path to a directory whose subdirectories are individual skills. A subdir is a "skill" iff it contains a `SKILL.md`. |
-| `systems`    | no       | `import systems` — the [`nix-systems/default`][nix-systems] input | Systems to build for. Override the `systems` input or pass an explicit list — see [Overriding the target systems](#overriding-the-target-systems). |
+| `systems`    | no       | `defaultSystems` — the [`nix-systems/default`][nix-systems] input minus `x86_64-darwin` | Systems to build for. Override the `systems` input or pass an explicit list — see [Overriding the target systems](#overriding-the-target-systems). |
 | `name`       | no       | `null` → `"agent-skills-<owner>-all"`                               | Aggregate package key + reconcile-ownership appName (`agent-skills-all` when the namespace is `""`). |
 | `agent`      | no       | `"claude-code"`                                                      | Which agent's filesystem layout to target. See [Targeting other agents](#targeting-other-agents). |
 | `extraDirs`  | no       | `[ ]`                                                                | Additional top-level directories to ship into each discovered skill's install. Applied uniformly to every skill; missing dirs are silently ignored. |
