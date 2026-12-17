@@ -84,7 +84,7 @@ agent-skills-nix.lib.mkSkillFlake {
 | Param         | Required | Default                                                              | Meaning |
 |---------------|----------|----------------------------------------------------------------------|---------|
 | `nixpkgs`     | yes      | —                                                                    | The consumer's `nixpkgs` flake input. Passed in so the consumer controls pinning. |
-| `skillName`   | yes      | —                                                                    | String. The skill's name (e.g. `"garnix-ci"`), before any `renameFn`. The installed `SKILL.md` frontmatter `name:` is **normalized** to the effective name at build time. |
+| `skillName`   | yes      | —                                                                    | String. The skill's name (e.g. `"nix-flakes"`), before any `renameFn`. The installed `SKILL.md` frontmatter `name:` is **normalized** to the effective name at build time. |
 | `src`         | yes      | —                                                                    | Path to the skill directory (typically `./.` from the per-skill `flake.nix`). |
 | `systems`     | no       | `import systems` — the [`nix-systems/default`][nix-systems] input | Systems to build for. Override the `systems` input or pass an explicit list — see [Overriding the target systems](#overriding-the-target-systems). |
 | `description` | no       | `"Claude Code skill: ${skillName}"`                                  | `meta.description` on the skill derivation. |
