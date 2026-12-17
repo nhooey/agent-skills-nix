@@ -16,7 +16,7 @@
   sources,
   # Identical to mkAggregateSkillsFlake.exclude.
   exclude ? [ ],
-  # Reconcile-ownership appName, e.g. "skillspkgs-authoring".
+  # Reconcile-ownership appName, e.g. "agent-skills-nixpkgs-authoring".
   name,
   # Home-manager env package name. Defaults to `name`.
   envName ? name,

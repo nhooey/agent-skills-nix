@@ -1,6 +1,6 @@
 ---
 name: example-skill-script-inputs
-description: Test fixture for agent-skill-flake. Builds via lib.mkSkillFlake with scriptInputs during nix flake check; not intended to be installed.
+description: Test fixture for agent-skills-nix. Builds via lib.mkSkillFlake with scriptInputs during nix flake check; not intended to be installed.
 ---
 
 # example-skill-script-inputs

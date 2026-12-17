@@ -2,8 +2,8 @@
 # skill checks; never built. It names another skill.
 {
   outputs =
-    { nixpkgs, agent-skill-flake, ... }:
-    agent-skill-flake.lib.mkSkillFlake {
+    { nixpkgs, agent-skills-nix, ... }:
+    agent-skills-nix.lib.mkSkillFlake {
       inherit nixpkgs;
       skillName = "another-name";
       src = ./.;

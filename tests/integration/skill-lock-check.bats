@@ -102,11 +102,11 @@ EOF
   "nodes": {
     "humanizer": {
       "inputs": { "agent-skills-nix": "agent-skills-nix" },
-      "locked": { "dir": "pkgs/humanizer", "owner": "nhooey", "repo": "skillspkgs", "rev": "111", "type": "github" }
+      "locked": { "dir": "pkgs/humanizer", "owner": "nhooey", "repo": "agent-skills-nixpkgs", "rev": "111", "type": "github" }
     },
     "superpowers": {
       "inputs": { "agent-skills-nix": "agent-skills-nix" },
-      "locked": { "dir": "pkgs/superpowers", "owner": "nhooey", "repo": "skillspkgs", "rev": "111", "type": "github" }
+      "locked": { "dir": "pkgs/superpowers", "owner": "nhooey", "repo": "agent-skills-nixpkgs", "rev": "111", "type": "github" }
     },
     "root": { "inputs": {} }
   },
@@ -212,11 +212,11 @@ EOF
   "nodes": {
     "humanizer": {
       "inputs": { "agent-skills-nix": "agent-skills-nix" },
-      "locked": { "dir": "pkgs/humanizer", "owner": "nhooey", "repo": "skillspkgs", "rev": "111", "type": "github" }
+      "locked": { "dir": "pkgs/humanizer", "owner": "nhooey", "repo": "agent-skills-nixpkgs", "rev": "111", "type": "github" }
     },
     "humanizer-alt": {
       "inputs": { "agent-skills-nix": "agent-skills-nix" },
-      "locked": { "dir": "pkgs/humanizer", "owner": "nhooey", "repo": "skillspkgs", "rev": "222", "type": "github" }
+      "locked": { "dir": "pkgs/humanizer", "owner": "nhooey", "repo": "agent-skills-nixpkgs", "rev": "222", "type": "github" }
     },
     "root": { "inputs": {} }
   },
@@ -228,7 +228,7 @@ EOF
 
   run "$SKILL_LOCK_CHECK" "$lock"
   assert_failure 1
-  assert_output --partial "nhooey/skillspkgs?dir=pkgs/humanizer: humanizer, humanizer-alt"
+  assert_output --partial "nhooey/agent-skills-nixpkgs?dir=pkgs/humanizer: humanizer, humanizer-alt"
 }
 
 @test "--json emits structured report for pass and fail" {

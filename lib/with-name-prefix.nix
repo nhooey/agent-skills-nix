@@ -29,7 +29,7 @@
 #   agent-skills-nix.lib.withNamePrefix {
 #     pkgs       = nixpkgs.legacyPackages.${system};
 #     namePrefix = "gstack";
-#     skill      = skillspkgs.packages.${system}.skill-foo;
+#     skill      = agent-skills-nixpkgs.packages.${system}.skill-foo;
 #   }
 #   # → drv with passthru.flakeSkillName = "gstack-foo"
 #
@@ -38,7 +38,7 @@
 #   agent-skills-nix.lib.withNamePrefix {
 #     pkgs       = nixpkgs.legacyPackages.${system};
 #     namePrefix = "superpowers";
-#     skill      = skillspkgs.packages.${system}.default;
+#     skill      = agent-skills-nixpkgs.packages.${system}.default;
 #   }
 #   # → env whose flakeSkillsEnv members are individually prefix-wrapped
 { }:
