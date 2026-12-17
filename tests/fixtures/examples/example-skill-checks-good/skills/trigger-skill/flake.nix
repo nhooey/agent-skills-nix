@@ -5,7 +5,7 @@
 
   outputs =
     inputs:
-    inputs.agent-skill-flake.lib.mkSkillFlake {
+    inputs.agent-skills-nix.lib.mkSkillFlake {
       inherit (inputs) nixpkgs;
       skillName = "trigger-skill";
       src = ./.;

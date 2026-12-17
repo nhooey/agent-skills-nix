@@ -2,8 +2,8 @@
 # skill checks; never built.
 {
   outputs =
-    { agent-skill-flake, ... }:
-    agent-skill-flake.lib.mkSkillFlake {
+    { agent-skills-nix, ... }:
+    agent-skills-nix.lib.mkSkillFlake {
       skillName = "crlf-skill";
       src = ./.;
     };

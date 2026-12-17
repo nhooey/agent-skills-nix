@@ -3,11 +3,11 @@
 {
   description = "plain-skill: a fixture of the shared skill checks";
 
-  inputs.agent-skill-flake.url = "github:nhooey/agent-skill-flake";
+  inputs.agent-skills-nix.url = "github:nhooey/agent-skills-nix";
 
   outputs =
-    { nixpkgs, agent-skill-flake, ... }:
-    agent-skill-flake.lib.mkSkillFlake {
+    { nixpkgs, agent-skills-nix, ... }:
+    agent-skills-nix.lib.mkSkillFlake {
       inherit nixpkgs;
       source = import ../../source.nix;
       skillName = "plain-skill";
