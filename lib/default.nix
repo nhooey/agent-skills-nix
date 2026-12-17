@@ -41,11 +41,11 @@ let
   };
 
   # Default system set, sourced from the `nix-systems/default` flake input
-  # rather than a hardcoded list. Threaded into every builder as the default
-  # for `systems`, so the fanout is never an inline platform list and
-  # downstream consumers can retarget it by overriding the `systems` input
+  # rather than a hardcoded list, excluding `x86_64-darwin` (dropped by
+  # Nixpkgs 26.11). Threaded into every builder as the default for `systems`,
+  # so downstream consumers can retarget it by overriding the `systems` input
   # (`agent-skills-nix.inputs.systems.follows = "systems"`) without forking.
-  defaultSystems = import self.inputs.systems;
+  defaultSystems = builtins.filter (system: system != "x86_64-darwin") (import self.inputs.systems);
 
   # Marketplace / aggregation helpers. Defined in their own module so
   # mk-aggregate-skills-flake.nix can reuse them without importing through
@@ -53,7 +53,12 @@ let
   marketplace = import ./marketplace.nix { };
 in
 {
-  inherit upstreamUrl formerUpstreamUrls provenance;
+  inherit
+    upstreamUrl
+    formerUpstreamUrls
+    provenance
+    defaultSystems
+    ;
 
   mkSkillFlake = args: import ./mk-skill-flake.nix (args // { inherit provenance defaultSystems; });
 

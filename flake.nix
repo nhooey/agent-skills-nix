@@ -25,7 +25,6 @@
       self,
       nixpkgs,
       flake-parts,
-      systems,
       ...
     }@inputs:
     let
@@ -34,7 +33,7 @@
       flakeLib = import ./lib { inherit self; };
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
-      systems = import systems;
+      systems = flakeLib.defaultSystems;
 
       # Partition development-only outputs (`checks`, `devShells`, `formatter`)
       # into `./dev`, keeping `treefmt-nix`, `document-skills`, and
