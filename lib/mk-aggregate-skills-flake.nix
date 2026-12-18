@@ -143,12 +143,11 @@ let
           let
             env =
               source.packages.${system}.${pack}
-                or (throw ("mkAggregateSkillsFlake: pack `${pack}` not found in source.packages.${system}."));
+                or (throw "mkAggregateSkillsFlake: pack `${pack}` not found in source.packages.${system}.");
           in
           map (m: m.name) (
-            env.passthru.flakeSkillsEnv or (throw (
-              "mkAggregateSkillsFlake: `${pack}` is not a skills env (mkSkillsEnv result carrying passthru.flakeSkillsEnv)."
-            ))
+            env.passthru.flakeSkillsEnv
+              or (throw "mkAggregateSkillsFlake: `${pack}` is not a skills env (mkSkillsEnv result carrying passthru.flakeSkillsEnv).")
           );
 
       allRecords =

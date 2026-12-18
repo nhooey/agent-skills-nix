@@ -13,11 +13,6 @@
     };
 
     systems.url = "github:nix-systems/default";
-
-    devshell = {
-      url = "github:numtide/devshell";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
@@ -36,9 +31,9 @@
       systems = flakeLib.defaultSystems;
 
       # Partition development-only outputs (`checks`, `devShells`, `formatter`)
-      # into `./dev`, keeping `treefmt-nix`, `document-skills`, and
-      # `declarative-plans` out of the root `flake.lock` for downstream
-      # consumers.
+      # into `./dev`, keeping `devshell`, `treefmt-nix`, `nix-dev-modules`,
+      # `document-skills`, and `declarative-plans` out of the root `flake.lock`
+      # for downstream consumers.
       imports = [
         inputs.flake-parts.flakeModules.partitions
       ];
@@ -54,7 +49,6 @@
         module = {
           imports = [
             ./dev/flake-module.nix
-            inputs.devshell.flakeModule
             ./lib/skill-checks-flake-module.nix
           ];
         };
