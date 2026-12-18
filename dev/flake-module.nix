@@ -8,7 +8,9 @@ let
 in
 {
   imports = [
+    inputs.devshell.flakeModule
     inputs.treefmt-nix.flakeModule
+    inputs.nix-dev-modules.flakeModules.default
   ];
 
   perSystem =
@@ -41,49 +43,45 @@ in
       plansPkg = inputs.declarative-plans.packages.${system}.plans;
     in
     {
-      checks =
-        (import ../tests {
-          inherit self system flakeChecks;
-          nixpkgs = inputs.nixpkgs;
-        })
-        // {
-          plans =
-            pkgs.runCommand "plans-check"
-              {
-                src = pkgs.lib.fileset.toSource {
-                  root = ../.;
-                  fileset = pkgs.lib.fileset.unions [
-                    ../plans
-                    ../.agents/skills/software-design-declarative-plan-graph.preferences.md
-                  ];
-                };
-                nativeBuildInputs = [
-                  plansPkg
-                  pkgs.jq
-                ];
-              }
-              ''
-                set -euo pipefail
-                out_json=$(plans -C "$src" check --json)
-                echo "$out_json"
-                jq -e '.ok == true and (.errors | length == 0) and (.warnings | length == 0)' <<<"$out_json" >/dev/null
-                touch "$out"
-              '';
+      nixDevModules = {
+        analysisShell = {
+          enable = true;
+          name = "${name}-analysis";
+          languages = [
+            "rust"
+            "python"
+          ];
+          extraPackages = [
+            pkgs.cargo
+            pkgs.rustc
+          ];
         };
 
-      treefmt = {
-        projectRootFile = "flake.nix";
-        programs.nixfmt.enable = true;
-        programs.shfmt = {
+        treefmtPresets = {
           enable = true;
-          indent_size = 2;
+          markdown = false;
+          markdownSentencePerLinePkg = inputs.document-skills.packages.${system}.markdown-sentence-per-line;
         };
-        settings.formatter.markdown-sentence-per-line = {
-          command = pkgs.lib.getExe inputs.document-skills.packages.${system}.markdown-sentence-per-line;
-          includes = [ "*.md" ];
-          # Test fixtures include intentional CRLF and malformed frontmatter.
-          excludes = [ "tests/**" ];
+
+        plansCheck = {
+          enable = true;
+          root = ../.;
+          preferencesFile = ".agents/skills/software-design-declarative-plan-graph.preferences.md";
+          plansPackage = plansPkg;
         };
+      };
+
+      checks = import ../tests {
+        inherit self system flakeChecks;
+        nixpkgs = inputs.nixpkgs;
+      };
+
+      treefmt = {
+        # lib/bash holds sourced fragments without shebangs and tests/fixtures
+        # includes intentional shellcheck failure fixtures.
+        programs.shellcheck.enable = false;
+        # Test fixtures include intentional CRLF and malformed frontmatter.
+        settings.formatter.markdown-sentence-per-line.excludes = [ "tests/**" ];
         settings.global.excludes = [
           ".agents/**" # vendored third-party skills — not ours to reformat
           ".claude/**" # the link to .agents/skills, and other agent config
