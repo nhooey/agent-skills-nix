@@ -112,18 +112,39 @@ impl Fixture {
         fs::write(self.repo_dir.join(".agents/skills.yaml"), yaml).unwrap();
     }
 
-    fn run_reconcile(&self) -> Output {
-        self.cmd()
-            .arg("--manifest")
+    fn reconcile_cmd(&self) -> Command {
+        let mut c = self.cmd();
+        c.arg("--manifest")
             .arg(self.repo_dir.join(".agents/skills.yaml"))
-            .arg("--catalog")
-            .arg(&self.catalog_dir)
             .arg("--target")
             .arg(self.repo_dir.join(".agents/skills"))
             .arg("--home-skills")
-            .arg(&self.home_skills)
+            .arg(&self.home_skills);
+        c
+    }
+
+    fn run_reconcile(&self) -> Output {
+        self.reconcile_cmd()
+            .arg("--catalog")
+            .arg(&self.catalog_dir)
             .output()
             .expect("spawn reconciler")
+    }
+
+    fn run_reconcile_with_stub_nix(
+        &self,
+        stub_bin: &Path,
+        extra_args: &[&str],
+        extra_env: &[(&str, &str)],
+        context: &str,
+    ) -> Output {
+        let mut c = self.reconcile_cmd();
+        c.env("PATH", path_with_prefix(stub_bin));
+        for (key, value) in extra_env {
+            c.env(key, value);
+        }
+        c.args(extra_args);
+        c.output().expect(context)
     }
 
     fn target(&self, name: &str) -> PathBuf {
@@ -263,16 +284,10 @@ fn warns_and_preserves_non_symlink_directory_on_collision_and_quiet_suppresses_w
     assert!(Fixture::is_symlink(&fx.target("beta-skill")));
 
     let quiet_out = fx
-        .cmd()
+        .reconcile_cmd()
         .arg("--quiet")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
         .arg("--catalog")
         .arg(&fx.catalog_dir)
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
         .output()
         .expect("spawn reconciler --quiet");
     assert!(quiet_out.status.success());
@@ -369,14 +384,8 @@ fn tier1_and_tier2_offline_resolution_and_no_fetch_nudge() {
     // Floating manifest hits Tier 1 offline
     fx.write_manifest("family: applications\n");
     let t1 = fx
-        .cmd()
+        .reconcile_cmd()
         .arg("--no-fetch")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
         .output()
         .expect("run tier 1");
     assert!(t1.status.success(), "stderr: {}", String::from_utf8_lossy(&t1.stderr));
@@ -385,14 +394,8 @@ fn tier1_and_tier2_offline_resolution_and_no_fetch_nudge() {
     // Pinned rev that doesn't match Tier 1 misses Tier 1 and fails with nudge under --no-fetch
     fx.write_manifest("rev: bbbb222\nfamily: applications\n");
     let miss = fx
-        .cmd()
+        .reconcile_cmd()
         .arg("--no-fetch")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
         .output()
         .expect("run tier miss");
     assert!(!miss.status.success());
@@ -413,14 +416,8 @@ fn tier1_and_tier2_offline_resolution_and_no_fetch_nudge() {
     // Now --no-fetch hits Tier 2 offline in <50 ms!
     let start = Instant::now();
     let t2 = fx
-        .cmd()
+        .reconcile_cmd()
         .arg("--no-fetch")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
         .output()
         .expect("run tier 2");
     let elapsed_ms = start.elapsed().as_millis();
@@ -773,18 +770,12 @@ fn unpinned_tier2_cache_refreshes_once_on_unknown_skill_and_unknown_family() {
 
     // 1. UnknownSkills triggers one Tier 3 refresh retry and succeeds.
     fx.write_manifest("extra:\n  - delta-skill\n");
-    let out = fx
-        .cmd()
-        .env("PATH", path_with_prefix(&stub_bin))
-        .arg("--fetch")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
-        .output()
-        .expect("run reconciler with unknown skill refresh");
+    let out = fx.run_reconcile_with_stub_nix(
+        &stub_bin,
+        &["--fetch"],
+        &[],
+        "run reconciler with unknown skill refresh",
+    );
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -809,18 +800,12 @@ fn unpinned_tier2_cache_refreshes_once_on_unknown_skill_and_unknown_family() {
     fs::remove_file(&log_file).unwrap();
     fx.write_manifest("family: brand-new-family\n");
 
-    let fam_out = fx
-        .cmd()
-        .env("PATH", path_with_prefix(&stub_bin))
-        .arg("--fetch")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
-        .output()
-        .expect("run reconciler with unknown family refresh");
+    let fam_out = fx.run_reconcile_with_stub_nix(
+        &stub_bin,
+        &["--fetch"],
+        &[],
+        "run reconciler with unknown family refresh",
+    );
     assert!(
         fam_out.status.success(),
         "stderr: {}",
@@ -839,18 +824,12 @@ fn unpinned_tier2_cache_refreshes_once_on_unknown_skill_and_unknown_family() {
     fs::remove_file(&log_file).unwrap();
     fx.write_manifest("extra:\n  - still-missing-skill\n");
 
-    let miss_out = fx
-        .cmd()
-        .env("PATH", path_with_prefix(&stub_bin))
-        .arg("--fetch")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
-        .output()
-        .expect("run reconciler with persistently missing skill");
+    let miss_out = fx.run_reconcile_with_stub_nix(
+        &stub_bin,
+        &["--fetch"],
+        &[],
+        "run reconciler with persistently missing skill",
+    );
     assert!(!miss_out.status.success());
     let miss_err = String::from_utf8_lossy(&miss_out.stderr);
     assert!(
@@ -881,18 +860,12 @@ fn pinned_tier2_cache_and_no_fetch_never_refresh_and_auto_fetch_env_works() {
 
     // Pinned manifest must NOT refresh even with --fetch.
     fx.write_manifest("rev: aaaa111\nextra:\n  - delta-skill\n");
-    let pinned_out = fx
-        .cmd()
-        .env("PATH", path_with_prefix(&stub_bin))
-        .arg("--fetch")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
-        .output()
-        .expect("run pinned reconciler");
+    let pinned_out = fx.run_reconcile_with_stub_nix(
+        &stub_bin,
+        &["--fetch"],
+        &[],
+        "run pinned reconciler",
+    );
     assert!(!pinned_out.status.success());
     assert!(
         !log_file.exists(),
@@ -908,19 +881,12 @@ fn pinned_tier2_cache_and_no_fetch_never_refresh_and_auto_fetch_env_works() {
     fx.write_manifest("extra:\n  - delta-skill\n");
 
     // Explicit --no-fetch overrides AGENT_SKILLS_AUTO_FETCH=1 and never calls nix.
-    let no_fetch_out = fx
-        .cmd()
-        .env("PATH", path_with_prefix(&stub_bin))
-        .env("AGENT_SKILLS_AUTO_FETCH", "1")
-        .arg("--no-fetch")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
-        .output()
-        .expect("run --no-fetch with AGENT_SKILLS_AUTO_FETCH=1");
+    let no_fetch_out = fx.run_reconcile_with_stub_nix(
+        &stub_bin,
+        &["--no-fetch"],
+        &[("AGENT_SKILLS_AUTO_FETCH", "1")],
+        "run --no-fetch with AGENT_SKILLS_AUTO_FETCH=1",
+    );
     assert!(!no_fetch_out.status.success());
     assert!(
         !log_file.exists(),
@@ -928,18 +894,12 @@ fn pinned_tier2_cache_and_no_fetch_never_refresh_and_auto_fetch_env_works() {
     );
 
     // AGENT_SKILLS_AUTO_FETCH=1 without explicit --fetch/--no-fetch enables refresh retry.
-    let env_out = fx
-        .cmd()
-        .env("PATH", path_with_prefix(&stub_bin))
-        .env("AGENT_SKILLS_AUTO_FETCH", "1")
-        .arg("--manifest")
-        .arg(fx.repo_dir.join(".agents/skills.yaml"))
-        .arg("--target")
-        .arg(fx.repo_dir.join(".agents/skills"))
-        .arg("--home-skills")
-        .arg(&fx.home_skills)
-        .output()
-        .expect("run with AGENT_SKILLS_AUTO_FETCH=1");
+    let env_out = fx.run_reconcile_with_stub_nix(
+        &stub_bin,
+        &[],
+        &[("AGENT_SKILLS_AUTO_FETCH", "1")],
+        "run with AGENT_SKILLS_AUTO_FETCH=1",
+    );
     assert!(
         env_out.status.success(),
         "stderr: {}",
