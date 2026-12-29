@@ -39,6 +39,8 @@ let
     assertUniqueSkillNames
     ;
 
+  checkFragmentsLib = import ./check-fragments.nix { inherit lib; };
+
   # Category prefix on every per-skill package attribute key, before the
   # owner namespace segment and the skill name: `<packagePrefix><owner>-<name>`.
   # The single default every builder resolves against (they take
@@ -318,6 +320,34 @@ let
       };
     };
 
+  # Resolve the aggregate "all" bundle's attribute name from an explicit
+  # override or the resolved owner namespace (`agent-skills-<namespace>-all`,
+  # or `agent-skills-all` when the namespace is ""). Shared by
+  # `mkAllSkillsFlake` and `mkSkillRepoFlake`.
+  resolveAggregateName =
+    {
+      name ? null,
+      namespaceFn,
+      source ? null,
+      provenance,
+    }:
+    let
+      aggNamespace = resolveNamespace {
+        inherit namespaceFn;
+        ctx = mkRenameContext {
+          name = "all";
+          inherit source;
+          toolingProvenance = provenance;
+        };
+      };
+    in
+    if name != null then
+      name
+    else if aggNamespace == "" then
+      "agent-skills-all"
+    else
+      "agent-skills-${aggNamespace}-all";
+
   mkSkill =
     system:
     {
@@ -363,6 +393,10 @@ let
       # `.<name>-wrapped`. Only the Nix-built install is wrapped: a copy of
       # the source tree runs the scripts against the user's own PATH.
       scriptInputs ? [ ],
+      # Optional `check-fragments.yaml` catalog (path, derivation, non-empty
+      # string, or path-like attrset) attached to `passthru.checkFragments`
+      # for direct consumption by `norma.catalogs`. Omitted when null.
+      checkFragments ? null,
       # Provenance from lib/default.nix: which agent-skills-nix lineage built
       # this, what rev / dirty state, and the source narHash for
       # differentiation across dirty builds. Written verbatim into the
@@ -403,6 +437,7 @@ let
       };
     in
     assert assertValidSkillName name "skill name";
+    assert checkFragmentsLib.assertValidOrNull "mkSkill '${name}'" checkFragments;
     pkgs.stdenvNoCC.mkDerivation {
       pname = "agent-skill-${name}";
       inherit version src;
@@ -414,11 +449,14 @@ let
       inherit sentinel;
       # Discovery markers consumed by darwinModules.default: lets the
       # activation hook filter `environment.systemPackages` for skills and
-      # extract the bare skill name without parsing `pname`.
+      # extract the bare skill name without parsing `pname`. When provided,
+      # `passthru.checkFragments` exposes the skill's check-fragments catalog
+      # directly to `norma.catalogs`.
       passthru = {
         isFlakeSkill = true;
         flakeSkillName = name;
-      };
+      }
+      // checkFragmentsLib.passthroughAttrs checkFragments;
       # Each a space-separated list of `lib.escapeShellArg` words.
       extraFilesArgs = lib.concatMapStringsSep " " lib.escapeShellArg extraFiles;
       extraDirsArgs = lib.concatMapStringsSep " " lib.escapeShellArg extraDirs;
@@ -693,6 +731,7 @@ in
     applyRename
     resolveSkillNaming
     resolveNamespace
+    resolveAggregateName
     mkPackageKey
     assertUniqueSkillNames
     defaultPackagePrefix

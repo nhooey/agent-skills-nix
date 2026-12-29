@@ -27,6 +27,11 @@
   preferences ? { },
   # Identical to mkAggregateSkillsFlake.projectUpdateCommand.
   projectUpdateCommand ? null,
+  # Optional `check-fragments.yaml` catalog (path, derivation, non-empty
+  # string, path-like attrset, or `pkgs -> ...` function) attached to
+  # `env.<system>.passthru.checkFragments`. When null, `mkSkillsEnv`
+  # propagates a single unique member catalog automatically.
+  checkFragments ? null,
   systems ? defaultSystems,
   # Injected by lib/default.nix, as in the other builders.
   provenance,
@@ -35,6 +40,7 @@
 let
   internal = import ./internal.nix { inherit nixpkgs; };
   mkSkillsEnv = import ./mk-skills-env.nix { };
+  checkFragmentsLib = import ./check-fragments.nix { inherit (nixpkgs) lib; };
 
   pp = if packagePrefix == null then internal.defaultPackagePrefix else packagePrefix;
 
@@ -66,12 +72,14 @@ let
   envFor =
     system:
     let
+      pkgs = nixpkgs.legacyPackages.${system};
       attrs = agg.packages.${system};
     in
     mkSkillsEnv {
-      pkgs = nixpkgs.legacyPackages.${system};
+      inherit pkgs;
       name = envName;
       skills = map (k: attrs.${k}) (internal.skillKeysWithPrefix attrs pp);
+      checkFragments = checkFragmentsLib.resolveEntry "mkCombination (${envName})" pkgs checkFragments;
     };
 in
 {

@@ -67,6 +67,11 @@
   # executable file directly in `scripts/` is wrapped to find their
   # `bin/` first on PATH; see `mkSkill` in internal.nix.
   scriptInputs ? (_pkgs: [ ]),
+  # Optional `check-fragments.yaml` catalog (path, derivation, non-empty
+  # string, path-like attrset, or `pkgs -> ...` function) attached to
+  # `passthru.checkFragments` so `norma.catalogs = [ mySkillPkg ];` resolves
+  # directly. Omitted when null.
+  checkFragments ? null,
   # Which agent's filesystem layout to target. Each profile in
   # lib/agent-profiles.nix names a per-scope install suffix
   # (`$HOME/<personalSuffix>` for personal scope,
@@ -83,6 +88,7 @@
 }:
 let
   internal = import ./internal.nix { inherit nixpkgs; };
+  checkFragmentsLib = import ./check-fragments.nix { inherit (nixpkgs) lib; };
 
   forAllSystems = internal.forAllSystems systems;
 
@@ -106,10 +112,16 @@ let
 
   skillFor =
     system:
+    let
+      pkgs = nixpkgs.legacyPackages.${system};
+    in
     internal.mkSkill system {
       name = effectiveName;
       originalSkillName = skillName;
-      scriptInputs = scriptInputs nixpkgs.legacyPackages.${system};
+      scriptInputs = scriptInputs pkgs;
+      checkFragments =
+        checkFragmentsLib.resolveEntry "mkSkillFlake (${effectiveName})" pkgs
+          checkFragments;
       inherit
         src
         version

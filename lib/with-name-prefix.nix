@@ -63,6 +63,8 @@ let
 
   # Name rules shared with the build-side `mkSkill` (lib/skill-name.nix).
   validators = import ./skill-name.nix { inherit (pkgs) lib; };
+  checkFragmentsLib = import ./check-fragments.nix { inherit (pkgs) lib; };
+  mkSkillsEnv = import ./mk-skills-env.nix { };
 
   # The same frontmatter-normalizing awk `mkSkill` uses, written to a file
   # so we run it with `awk -f` instead of inlining a second copy. See
@@ -101,7 +103,8 @@ let
       passthru = {
         isFlakeSkill = true;
         flakeSkillName = newName;
-      };
+      }
+      // checkFragmentsLib.passthroughAttrs (drv.passthru.checkFragments or null);
       # The install script lives in its own file; see it for each value.
       installPhase = "source ${
         pkgs.replaceVars ./bash/with-name-prefix-install-phase.bash {
@@ -121,20 +124,11 @@ let
   isSkill = (skill.passthru.isFlakeSkill or false);
 in
 if isEnv then
-  let
-    members = skill.passthru.flakeSkillsEnv;
-    wrapped = map (m: {
-      name = "${validPrefix}-${m.name}";
-      drv = wrapOne m.drv;
-    }) members;
-  in
-  pkgs.symlinkJoin {
+  mkSkillsEnv {
+    inherit pkgs;
     name = "${validPrefix}-${skill.name or "agent-skills-env"}";
-    paths = map (m: m.drv) wrapped;
-    passthru = {
-      isFlakeSkillsEnv = true;
-      flakeSkillsEnv = wrapped;
-    };
+    skills = map (m: wrapOne m.drv) skill.passthru.flakeSkillsEnv;
+    checkFragments = skill.passthru.checkFragments or null;
   }
 else if isSkill then
   wrapOne skill

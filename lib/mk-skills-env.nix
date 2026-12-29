@@ -42,10 +42,17 @@
   # List of skill derivations produced by `mkSkillFlake` /
   # `mkAllSkillsFlake`. Each must carry `passthru.flakeSkillName`.
   skills,
+  # Optional `check-fragments.yaml` catalog (path, derivation, non-empty
+  # string, or path-like attrset) attached to `passthru.checkFragments`.
+  # When null, propagates the member catalog automatically if every member
+  # carrying `passthru.checkFragments` resolves to the same single catalog.
+  checkFragments ? null,
 }:
 let
+  inherit (pkgs) lib;
   constants = import ./constants.nix;
-  inherit (import ./skill-name.nix { inherit (pkgs) lib; }) assertUniqueSkillNames;
+  inherit (import ./skill-name.nix { inherit lib; }) assertUniqueSkillNames;
+  checkFragmentsLib = import ./check-fragments.nix { inherit lib; };
 
   members = map (drv: {
     name =
@@ -67,6 +74,16 @@ let
     label = "mkSkillsEnv '${name}'";
     skills = members;
   };
+
+  memberCheckFragments = lib.filter (v: v != null) (
+    map (m: m.drv.passthru.checkFragments or null) checkedMembers
+  );
+
+  effectiveCheckFragments =
+    if checkFragments != null then
+      checkFragmentsLib.assertValidSource "mkSkillsEnv '${name}'" checkFragments
+    else
+      checkFragmentsLib.uniqueOrNull memberCheckFragments;
 in
 pkgs.symlinkJoin {
   inherit name;
@@ -74,5 +91,6 @@ pkgs.symlinkJoin {
   passthru = {
     isFlakeSkillsEnv = true;
     flakeSkillsEnv = checkedMembers;
-  };
+  }
+  // checkFragmentsLib.passthroughAttrs effectiveCheckFragments;
 }
