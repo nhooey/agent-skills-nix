@@ -1506,6 +1506,43 @@ in
     touch "$out"
   '';
 
+  # Unified `skill-lint` CLI catches cross-layer duplication and harness
+  # specificity failures on the standalone failing-anti-bloat fixture, while
+  # `skill-checks.toml` opt-outs disable both checks cleanly through
+  # `lib/skill-checks.nix`.
+  skill-lint-anti-bloat-failing-fixture =
+    pkgs.runCommand "skill-lint-anti-bloat-failing-fixture-check" { }
+      ''
+        set +e
+        lint_out=$(${lib.getExe skillChecks.programs.skill-lint} ${./fixtures/skill-lint/failing-anti-bloat/skills} 2>&1)
+        rc=$?
+        set -e
+        if [ "$rc" -ne 1 ]; then
+          echo "expected skill-lint exit 1 on failing-anti-bloat fixture, got $rc" >&2
+          printf '%s\n' "$lint_out" >&2
+          exit 1
+        fi
+        for expected in \
+          "dup-sentences:" \
+          "dup-overlap:" \
+          "(cross-layer-duplication)" \
+          "generic-antigravity-harness:" \
+          "generic-claude-harness:" \
+          "dup-harness-prose:" \
+          "(harness-specificity)"; do
+          if ! printf '%s\n' "$lint_out" | grep -F -q -- "$expected"; then
+            echo "missing expected finding substring: $expected" >&2
+            printf '%s\n' "$lint_out" >&2
+            exit 1
+          fi
+        done
+        touch "$out"
+      '';
+
+  skill-checks-anti-bloat-opt-out =
+    (skillChecks.forRepository ./fixtures/examples/example-skill-checks-anti-bloat-off)
+    .checks.skill-lint;
+
   # `lib.mkPreferencesCheck` against the standalone active-skills, user, and
   # project preference fixtures.
   skill-preferences-valid-fixture = self.lib.mkPreferencesCheck {
@@ -1657,6 +1694,41 @@ in
     name = "fixture-all-budget";
     skills = allSkills;
   };
+
+  # Verifies `lib.mkBudgetCheck` enforces calibrated non-zero defaults
+  # (`maxSkillLines = 500`, `maxSkillTokens = 5000`) and honors explicit `0`
+  # opt-outs against an oversized `SKILL.md`.
+  skill-budget-default-limits-and-opt-out =
+    let
+      oversizedSkill = pkgs.runCommand "oversized-skill-dir" { } ''
+        mkdir -p "$out/oversized"
+        {
+          printf '%s\n' '---' 'name: oversized' 'description: Short trigger.' '---' "" '# Oversized'
+          seq -f 'Line %04g of oversized skill content.' 1 510
+        } >"$out/oversized/SKILL.md"
+      '';
+      optOutDrv = self.lib.mkBudgetCheck {
+        inherit pkgs;
+        name = "oversized-skill-budget-opt-out";
+        skills = oversizedSkill;
+        maxSkillLines = 0;
+        maxSkillTokens = 0;
+      };
+    in
+    pkgs.runCommand "skill-budget-default-limits-and-opt-out-check" { } ''
+      # Default `mkBudgetCheck` output reports per-SKILL.md dimensions.
+      grep -F -q "SKILL.md:" ${self.checks.${system}.skill-budget-check-drv}
+      # Opt-out derivation succeeds on a >500-line SKILL.md.
+      grep -F -q "Startup token budget: PASS" ${optOutDrv}
+      # CLI defaults fail on that same >500-line SKILL.md without flags.
+      if ${
+        lib.getExe self.packages.${system}.skill-budget-check
+      } --skills-dir ${oversizedSkill} >/dev/null 2>&1; then
+        echo "expected skill-budget-check defaults to fail on 516-line SKILL.md" >&2
+        exit 1
+      fi
+      touch "$out"
+    '';
 
   # Flake lock deduplication check: positive and negative bats cases and
   # verification of agent-skills-nix's own flake.lock.

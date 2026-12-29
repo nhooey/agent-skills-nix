@@ -62,8 +62,9 @@ skill-flake = false
 # the skill's folder.
 relative-links = true
 
-# `checks.<system>.skill-lint`: Related skills completeness and preference
-# section + declared `preferences.defaults.md` schema validation.
+# `checks.<system>.skill-lint`: Related skills completeness, preference
+# section + declared `preferences.defaults.md` schema validation, router core
+# invariants, cross-layer duplication, and harness specificity.
 [lint]
 enable = true
 
@@ -85,3 +86,46 @@ preferences-schema = true
 # Require router skills (SKILL.md linking to `references/`) to include an
 # inline core-invariants section with at least one bullet rule.
 router-core-invariants = true
+
+# Flag duplicated prose sentences or high token n-gram overlap repeated across
+# distinct layers of the same skill (`SKILL.md`, `references/*.md`, and
+# `harness/*.md`), ignoring code blocks, frontmatter, headings, table
+# delimiters, and short boilerplate links/routing lines.
+cross-layer-duplication = true
+
+# Minimum normalized words in a prose sentence before exact cross-layer
+# duplication compares it.
+duplicate-sentence-min-words = 10
+
+# Minimum count of exact duplicated prose sentences between two distinct
+# layers of a skill that fails `cross-layer-duplication` (0 disables exact
+# sentence checking; 1 forbids any single duplicated sentence).
+min-duplicate-sentences = 2
+
+# Maximum percentage (0-100) of shared prose n-grams allowed between two
+# distinct layers of a skill before `cross-layer-duplication` fails (0 = off).
+max-cross-layer-overlap-percent = 25
+
+# N-gram size (in normalized prose words) used for cross-layer and harness
+# overlap detection.
+overlap-ngram-size = 5
+
+# Minimum shared n-gram count required before overlap percentages trigger a
+# failure, preventing short files from tripping on incidental shared phrases.
+min-shared-ngrams = 8
+
+# Inspect every `harness/<vendor>.md` file (`antigravity.md`, `claude-code.md`,
+# `codex.md`, `opencode.md`) and fail sections/paragraphs that duplicate
+# general prose from `SKILL.md`/`references/*.md` or lack any vendor-specific
+# identifier for that vendor.
+harness-specificity = true
+
+# Minimum non-code prose words in a `harness/<vendor>.md` section before
+# `harness-specificity` requires at least one vendor-specific identifier
+# (0 disables the vendor-vocabulary check).
+harness-min-section-words = 20
+
+# Maximum percentage (0-100) of shared prose n-grams allowed between a
+# `harness/<vendor>.md` section or paragraph and `SKILL.md`/`references/*.md`
+# before `harness-specificity` fails (0 = off).
+harness-max-base-overlap-percent = 40

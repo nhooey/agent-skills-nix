@@ -22,9 +22,9 @@ Options:
   --mcp-reserve <tokens>   Tokens reserved for eager MCP schemas (default: 8000).
   --ceiling <tokens>       Explicit ceiling for skills + rules
                            (default: budget - mcp-reserve).
-  --max-skill-lines <n>    Maximum lines allowed per SKILL.md (default: 0, off).
+  --max-skill-lines <n>    Maximum lines allowed per SKILL.md (default: 500; 0 disables).
   --max-skill-tokens <n>   Maximum estimated tokens allowed per SKILL.md
-                           (default: 0, off).
+                           (default: 5000; 0 disables).
   --bytes-per-token <n>    Deterministic UTF-8 bytes per token divisor (default: 4).
   --json                   Emit machine-readable JSON report.
   --help                   Show this help text and exit.
@@ -45,8 +45,8 @@ rules_files=()
 budget=20000
 mcp_reserve=8000
 ceiling=""
-max_skill_lines=0
-max_skill_tokens=0
+max_skill_lines=500
+max_skill_tokens=5000
 bytes_per_token=4
 json_output=false
 

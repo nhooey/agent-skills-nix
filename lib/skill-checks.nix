@@ -128,7 +128,7 @@ let
           --add-flags "$out/lib/python/skill_lint.py"
       '';
       meta = {
-        description = "Lint skill Related skills completeness and preference schemas.";
+        description = "Lint skill Related skills completeness, preference schemas, router core invariants, cross-layer duplication, and harness specificity.";
         mainProgram = "skill-lint";
       };
     };

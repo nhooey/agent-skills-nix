@@ -24,7 +24,9 @@ let
   # Pure Nix check builder over a skill set (single skill drv, skills env drv,
   # list of skill drvs, or path to a skills folder) plus optional workspace
   # rule files. Fails the build when skills + rules exceed the effective
-  # ceiling (`ceiling`, or `budget - mcpReserve`).
+  # ceiling (`ceiling`, or `budget - mcpReserve`), or when any SKILL.md exceeds
+  # `maxSkillLines` (default 500; 0 opts out) or `maxSkillTokens` (default
+  # 5000; 0 opts out).
   mkBudgetCheck =
     {
       pkgs,
@@ -35,8 +37,8 @@ let
       budget ? 20000,
       mcpReserve ? 8000,
       ceiling ? null,
-      maxSkillLines ? 0,
-      maxSkillTokens ? 0,
+      maxSkillLines ? 500,
+      maxSkillTokens ? 5000,
       bytesPerToken ? 4,
     }:
     let
@@ -51,10 +53,6 @@ let
       ) "--workspace-dir ${lib.escapeShellArg "${workspaceDir}"}";
       rulesArgs = lib.concatMapStringsSep " " (f: "--rules-file ${lib.escapeShellArg "${f}"}") rulesFiles;
       ceilingArg = lib.optionalString (ceiling != null) "--ceiling ${toString ceiling}";
-      maxLinesArg = lib.optionalString (maxSkillLines > 0) "--max-skill-lines ${toString maxSkillLines}";
-      maxTokensArg = lib.optionalString (
-        maxSkillTokens > 0
-      ) "--max-skill-tokens ${toString maxSkillTokens}";
     in
     pkgs.runCommand "${name}-check" { } ''
       ${lib.getExe program} \
@@ -64,8 +62,8 @@ let
         --budget ${toString budget} \
         --mcp-reserve ${toString mcpReserve} \
         ${ceilingArg} \
-        ${maxLinesArg} \
-        ${maxTokensArg} \
+        --max-skill-lines ${toString maxSkillLines} \
+        --max-skill-tokens ${toString maxSkillTokens} \
         --bytes-per-token ${toString bytesPerToken} \
         >"$out"
     '';

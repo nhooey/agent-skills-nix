@@ -531,7 +531,7 @@ Every flake that imports `flakeModules.skillChecks` gets three checks on its own
 
 - `checks.<system>.skill-layout`: an installed skill holds only what it runs, and its Python scripts import only the standard library and the `.py` modules beside them.
 - `checks.<system>.skill-description`: every SKILL.md opens with frontmatter that names the skill and describes it.
-- `checks.<system>.skill-lint`: `Related skills` completeness and preference schema validation.
+- `checks.<system>.skill-lint`: `Related skills` completeness, preference schemas, router core invariants, cross-layer duplication, and harness specificity.
 
 Each prints one line per problem, `<skill>: <problem> (<rule>)`, and fails when there is any.
 A flake without a skills folder gets none of these checks; one whose skills folder holds no skill folder (only a `.gitkeep`, say) fails `skills-exist`.
@@ -564,6 +564,12 @@ Anything there that `find -L` can't walk, such as a link that loops back to its 
 | `skill-description` | `trigger-first` | A skill in `trigger-first` has a description that doesn't open on `trigger-first-prefix` or runs over 500 characters, or a name in `trigger-first` is no skill's folder. |
 | `skill-description` | `skill-flake` | With `skill-flake` on, a skill has no `flake.nix`, or its `outputs` doesn't call `mkSkillFlake` with the folder name as `skillName` (see the form below). |
 | `skill-description` | `relative-links` | A relative link in SKILL.md, outside code blocks and code spans, names no file inside the skill's folder. lychee checks it offline, on a copy of the skill alone, so a link out of the skill fails too. |
+| `skill-lint` | `related-skills` | `SKILL.md` mentions an umbrella skill name (from `lint.umbrella-skills` or sibling skill folders) outside code blocks and frontmatter without listing it in `## Related skills`. |
+| `skill-lint` | `preferences-section` | A skill with preferences ships a malformed `## Your preferences` / `## Preferences` section, copy-pasted preference filenames, non-canonical `!` command expansion, or lacks `preferences.defaults.md`. |
+| `skill-lint` | `preferences-schema` | `preferences.defaults.md` declares no keys, duplicate keys, or invalid metadata, or an inline key in `SKILL.md` / sibling `<skill>.preferences.md` is undeclared or invalid. |
+| `skill-lint` | `router-core-invariants` | A router `SKILL.md` linking to `references/` lacks an inline core-invariants heading with at least one bullet rule. |
+| `skill-lint` | `cross-layer-duplication` | Two distinct layers of the same skill (`SKILL.md`, `references/*.md`, `harness/*.md`) duplicate at least `min-duplicate-sentences` prose sentences or exceed `max-cross-layer-overlap-percent` shared prose n-grams (ignoring code blocks, frontmatter, headings, table delimiters, and short boilerplate links/routing lines). |
+| `skill-lint` | `harness-specificity` | A `harness/<vendor>.md` (`antigravity.md`, `claude-code.md`, `codex.md`, `opencode.md`) section or paragraph duplicates general prose from `SKILL.md`/`references/*.md`, or a substantive section (`>= harness-min-section-words` non-code prose words) lacks any vendor-specific identifier for that vendor. |
 
 ### The tools behind the import rules
 
@@ -632,8 +638,29 @@ trigger-first = ["my-skill-one", "my-skill-two"]
 | `description.trigger-first-prefix` | `"Load "` | What a trigger-first description opens on. |
 | `description.skill-flake` | `false` | Check the `skill-flake` rule, for a repository whose skills each have their own `flake.nix`. |
 | `description.relative-links` | `true` | Check the `relative-links` rule. |
+| `lint.enable` | `true` | Make `checks.<system>.skill-lint`. |
+| `lint.related-skills` | `true` | Check the `related-skills` rule. |
+| `lint.umbrella-skills` | `[]` | Additional umbrella skill names checked alongside sibling folders in `skills-dir`. |
+| `lint.preferences-section` | `true` | Check the `preferences-section` rule. |
+| `lint.preferences-schema` | `true` | Check the `preferences-schema` rule. |
+| `lint.router-core-invariants` | `true` | Check the `router-core-invariants` rule. |
+| `lint.cross-layer-duplication` | `true` | Check the `cross-layer-duplication` rule. |
+| `lint.duplicate-sentence-min-words` | `10` | Minimum normalized words in a prose sentence before exact cross-layer comparison. |
+| `lint.min-duplicate-sentences` | `2` | Minimum exact duplicated prose sentences across two layers to fail `cross-layer-duplication` (`0` disables exact sentence checking; `1` forbids any single duplicated sentence). |
+| `lint.max-cross-layer-overlap-percent` | `25` | Maximum percentage (`0`–`100`) of shared prose n-grams between two distinct layers (`0` disables). |
+| `lint.overlap-ngram-size` | `5` | N-gram size in normalized prose words used for overlap calculations. |
+| `lint.min-shared-ngrams` | `8` | Minimum shared n-gram count before overlap percentages trigger a failure. |
+| `lint.harness-specificity` | `true` | Check the `harness-specificity` rule on `harness/<vendor>.md` files. |
+| `lint.harness-min-section-words` | `20` | Minimum non-code prose words in a `harness/<vendor>.md` section before requiring a vendor-specific identifier (`0` disables). |
+| `lint.harness-max-base-overlap-percent` | `40` | Maximum percentage (`0`–`100`) of shared prose n-grams between a `harness/<vendor>.md` section/paragraph and `SKILL.md`/`references/*.md` (`0` disables). |
 
-[`lib/config/skill-checks.toml`](lib/config/skill-checks.toml) holds the defaults, [`lib/skill-checks.nix`](lib/skill-checks.nix) merges the file over them and builds the checks, and the scripts in [`lib/bash/`](lib/bash/skill-layout-check.sh) apply the rules.
+[`lib/config/skill-checks.toml`](lib/config/skill-checks.toml) holds the defaults, [`lib/skill-checks.nix`](lib/skill-checks.nix) merges the file over them and builds the checks, and the scripts in [`lib/bash/`](lib/bash/skill-layout-check.sh) and [`lib/python/`](lib/python/skill_lint.py) apply the rules.
+
+### Skill token and size budget (`skill-budget-check`)
+
+`packages.<system>.skill-budget-check` and `lib.mkBudgetCheck` measure startup customization tokens (skill frontmatter `name` + `description`, optional workspace rule files, and `--mcp-reserve`) alongside per-`SKILL.md` size ceilings.
+By default, both the CLI and `lib.mkBudgetCheck` enforce `--max-skill-lines 500` (`maxSkillLines = 500`) and `--max-skill-tokens 5000` (`maxSkillTokens = 5000`) so bloated `SKILL.md` files fail automatically.
+Pass `0` (`--max-skill-lines 0`, `--max-skill-tokens 0`, or `maxSkillLines = 0` / `maxSkillTokens = 0`) to opt out explicitly.
 
 To run the checks against a skill repository's checkout before its lock moves to a version with them, point its `agent-skills-nix` input at a checkout of this repository:
 

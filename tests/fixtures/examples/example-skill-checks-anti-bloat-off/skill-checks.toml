@@ -1,0 +1,10 @@
+# Disables the anti-bloat and harness-specificity lint checks explicitly.
+[layout]
+enable = false
+
+[description]
+enable = false
+
+[lint]
+cross-layer-duplication = false
+harness-specificity = false

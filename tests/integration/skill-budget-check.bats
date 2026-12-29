@@ -43,6 +43,8 @@ EOF
   assert_equal "$(jq -r '.budget' <<<"$output")" "20000"
   assert_equal "$(jq -r '.mcp_reserve' <<<"$output")" "8000"
   assert_equal "$(jq -r '.ceiling' <<<"$output")" "12000"
+  assert_equal "$(jq -r '.max_skill_lines' <<<"$output")" "500"
+  assert_equal "$(jq -r '.max_skill_tokens' <<<"$output")" "5000"
   assert_equal "$(jq -r '.skills[0].name' <<<"$output")" "large"
   assert_equal "$(jq -r '.skills[1].name' <<<"$output")" "small"
   assert_equal "$(jq -r '.categories[0].name' <<<"$output")" "mcp-reserve"
@@ -101,4 +103,38 @@ EOF
   assert_success
   assert_equal "$(jq -r '.status' <<<"$output")" "PASS"
   assert_equal "$(jq -r '.skills | length' <<<"$output")" "2"
+}
+
+@test "enforces calibrated default per-SKILL.md limits and allows 0 opt-out" {
+  local skills=$BATS_TEST_TMPDIR/oversized
+  mkdir -p "$skills/too-many-lines" "$skills/too-many-tokens"
+
+  {
+    printf '%s\n' '---' 'name: too-many-lines' 'description: Short trigger.' '---' '' '# Lines'
+    seq -f 'Line %04g.' 1 510
+  } >"$skills/too-many-lines/SKILL.md"
+
+  {
+    printf '%s\n' '---' 'name: too-many-tokens' 'description: Short trigger.' '---' '' '# Tokens'
+    for _ in $(seq 1 120); do
+      printf 'word-token-padding-sequence-for-default-per-skill-budget-limit-check %.0s' {1..3}
+      printf '\n'
+    done
+  } >"$skills/too-many-tokens/SKILL.md"
+
+  run "$SKILL_BUDGET_CHECK" --skills-dir "$skills" --json
+  assert_failure 1
+  assert_equal "$(jq -r '.status' <<<"$output")" "FAIL"
+  assert_equal "$(jq -r '.max_skill_lines' <<<"$output")" "500"
+  assert_equal "$(jq -r '.max_skill_tokens' <<<"$output")" "5000"
+  assert_equal "$(jq -r '.skill_md_violations | map("\(.skill):\(.metric)") | sort | join(",")' <<<"$output")" \
+    "too-many-lines:lines,too-many-tokens:tokens"
+
+  # Explicit 0 opts out of both per-SKILL.md limits cleanly.
+  run "$SKILL_BUDGET_CHECK" --skills-dir "$skills" --max-skill-lines 0 --max-skill-tokens 0 --json
+  assert_success
+  assert_equal "$(jq -r '.status' <<<"$output")" "PASS"
+  assert_equal "$(jq -r '.max_skill_lines' <<<"$output")" "0"
+  assert_equal "$(jq -r '.max_skill_tokens' <<<"$output")" "0"
+  assert_equal "$(jq -r '.skill_md_violations | length' <<<"$output")" "0"
 }
