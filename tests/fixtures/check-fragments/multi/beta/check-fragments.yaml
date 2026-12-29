@@ -1,0 +1,14 @@
+schema_version: "1.0"
+catalog_id: example-beta
+checks:
+  - rule_id: example.beta.ruff
+    tool: ruff
+    modality: deterministic
+    kind: linter_rule
+    determinism: deterministic
+    sandbox_safe: true
+    cost_class: fast
+    scope: file
+    fragment:
+      select:
+        - E

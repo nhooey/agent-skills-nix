@@ -16,7 +16,8 @@
 #     non-HM onboarding hint (`lib.devShellSkillsHint`).
 #   - Optional `devFlake` isolation slot for authoring-only inputs (such as
 #     citation synthesis and witness flakes) without polluting root `flake.lock`.
-#   - Reserved `linterFragments` output contract (defaulting cleanly to `{}`).
+#   - `checkFragments` output contract (defaulting cleanly to `{}`) propagated
+#     onto packaged skill and aggregate derivations as `passthru.checkFragments`.
 {
   nixpkgs,
   # Consumer's flake `self` (used as default repository root and source
@@ -80,8 +81,13 @@
   # Optional authoring-only dev flake isolation slot (evaluated flake attrset
   # or function `{ nixpkgs, systems, packages, bySkillName }: { ... }`).
   devFlake ? null,
-  # Reserved output contract for declarative linter fragments (default `{}`).
-  linterFragments ? { },
+  # Check-fragments catalog configuration (default `{}`), attached to
+  # packaged skill and aggregate derivations via `passthru.checkFragments`
+  # for direct consumption by `norma.catalogs`. Accepts `null`, `{ }`, a
+  # single catalog source/function (bound as `default` for the aggregate),
+  # or an attrset mapping discovered skill names (and optional `default`) to
+  # catalog sources (e.g. `lib.discoverCheckFragments ./linters`).
+  checkFragments ? { },
   # Injected by lib/default.nix.
   provenance,
   defaultSystems,
@@ -89,6 +95,8 @@
 let
   inherit (nixpkgs) lib;
   internal = import ./internal.nix { inherit nixpkgs; };
+  checkFragmentsLib = import ./check-fragments.nix { inherit lib; };
+  mkSkillsEnv = import ./mk-skills-env.nix { };
   skillBudgetLib = import ./skill-budget.nix;
   skillsManifestLib = import ./skills-manifest-schema.nix;
   devShellSkillsHint = builtins.readFile ./bash/devshell-skills-hint.sh;
@@ -150,6 +158,7 @@ let
       scriptInputs
       descriptions
       longDescriptions
+      checkFragments
       provenance
       defaultSystems
       ;
@@ -158,21 +167,14 @@ let
   };
 
   # Resolve the aggregate bundle name matching `mkAllSkillsFlake`.
-  aggNamespace = internal.resolveNamespace {
-    inherit namespaceFn;
-    ctx = internal.mkRenameContext {
-      name = "all";
-      source = resolvedSource;
-      toolingProvenance = provenance;
-    };
-  };
-  aggName =
-    if name != null then
+  aggName = internal.resolveAggregateName {
+    inherit
       name
-    else if aggNamespace == "" then
-      "agent-skills-all"
-    else
-      "agent-skills-${aggNamespace}-all";
+      namespaceFn
+      provenance
+      ;
+    source = resolvedSource;
+  };
 
   # ── Normalize toggleable option blocks ────────────────────────────────
   normalizeBlock =
@@ -365,10 +367,11 @@ let
     system:
     let
       pkgs = nixpkgs.legacyPackages.${system};
-      aggPkg = base.packages.${system}.default;
+      resolved = resolvedBaseFor system;
+      aggPkg = resolved.packages.default;
       skillChecksLib = import ./skill-checks.nix { inherit pkgs; };
 
-      pkgChecks = lib.optionalAttrs checkPackages base.packages.${system};
+      pkgChecks = lib.optionalAttrs checkPackages resolved.packages;
 
       shippedLinksCheck = lib.optionalAttrs shippedLinksCfg.enable {
         skill-shipped-links = skillChecksLib.mkShippedLinksCheck {
@@ -433,8 +436,7 @@ let
 
       extraChecks = extraChecksFn {
         inherit pkgs system;
-        packages = base.packages.${system};
-        bySkillName = base.bySkillName.${system};
+        inherit (resolved) packages bySkillName;
       };
     in
     pkgChecks
@@ -476,18 +478,90 @@ let
     else
       devFlake;
 
+  repoCheckFragments = checkFragmentsLib.normalizeMap "mkSkillRepoFlake" checkFragments;
+  devCheckFragments = checkFragmentsLib.normalizeMap "mkSkillRepoFlake devFlake" (
+    devOut.checkFragments or null
+  );
+  devOnlyCheckFragments = builtins.removeAttrs devCheckFragments (
+    builtins.attrNames repoCheckFragments
+  );
+  mergedCheckFragments = lib.filterAttrs (_: v: v != null) (devCheckFragments // repoCheckFragments);
+
+  # Propagate any `devFlake`-supplied checkFragments entries (for `default` or
+  # individual skills not overridden by root `checkFragments`) onto the
+  # exported derivations without creating a cycle when `devFlake` is a
+  # function over `base.{packages, bySkillName}`.
+  resolvedBaseFor =
+    system:
+    if devOnlyCheckFragments == { } then
+      {
+        packages = base.packages.${system};
+        bySkillName = base.bySkillName.${system};
+      }
+    else
+      let
+        pkgs = nixpkgs.legacyPackages.${system};
+        updatedBySkillName = lib.mapAttrs (
+          skillName: drv:
+          if devOnlyCheckFragments ? ${skillName} then
+            let
+              resolved = checkFragmentsLib.resolveEntry "mkSkillRepoFlake devFlake (${skillName})" pkgs (
+                devOnlyCheckFragments.${skillName}
+              );
+            in
+            if resolved == null then
+              drv
+            else
+              drv.overrideAttrs (old: {
+                passthru = (old.passthru or { }) // checkFragmentsLib.passthroughAttrs resolved;
+              })
+          else
+            drv
+        ) base.bySkillName.${system};
+
+        repoDefaultCf = checkFragmentsLib.resolveEntry "mkSkillRepoFlake (${aggName})" pkgs (
+          repoCheckFragments.default or null
+        );
+        devDefaultCf = checkFragmentsLib.resolveEntry "mkSkillRepoFlake devFlake (${aggName})" pkgs (
+          devOnlyCheckFragments.default or null
+        );
+        aggDrv = mkSkillsEnv {
+          inherit pkgs;
+          name = aggName;
+          skills = map (
+            m: updatedBySkillName.${m.name}
+          ) base.packages.${system}.default.passthru.flakeSkillsEnv;
+          checkFragments = if repoDefaultCf != null then repoDefaultCf else devDefaultCf;
+        };
+
+        updatedPackages = lib.mapAttrs (
+          k: drv:
+          if k == "default" || k == aggName then
+            aggDrv
+          else if drv.passthru.isFlakeSkill or false then
+            updatedBySkillName.${drv.passthru.flakeSkillName}
+          else
+            drv
+        ) base.packages.${system};
+      in
+      {
+        packages = updatedPackages;
+        bySkillName = updatedBySkillName;
+      };
+
   hasFormatter = fmtCfg.enable || (devOut ? formatter);
   hasApps = appsCfg.enable || (devOut ? apps);
   hasChecks = checksEnabled || (devOut ? checks);
   hasDevShells = devShellCfg.enable || (devOut ? devShells);
 in
-assert builtins.isAttrs linterFragments;
 {
-  packages = forAllSystems (system: base.packages.${system} // (devOut.packages.${system} or { }));
+  packages = forAllSystems (
+    system: (resolvedBaseFor system).packages // (devOut.packages.${system} or { })
+  );
 
-  inherit (base) bySkillName;
+  bySkillName = forAllSystems (system: (resolvedBaseFor system).bySkillName);
 
-  linterFragments = (devOut.linterFragments or { }) // linterFragments;
+  checkFragments = mergedCheckFragments;
 }
 // lib.optionalAttrs hasApps {
   apps = forAllSystems (

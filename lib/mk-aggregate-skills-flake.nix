@@ -53,6 +53,9 @@
   # Origin repo of the local `base`, for `namespaceFn`/`renameFn`. Same
   # shape as mkAllSkillsFlake's `source`. Only relevant with `skillsDir`.
   source ? null,
+  # Check-fragments catalog configuration for the optional local `skillsDir`
+  # base, forwarded to `mkAllSkillsFlake`. Only valid with `skillsDir`.
+  checkFragments ? { },
   agent ? "claude-code",
   name ? "agent-skills-all",
   # `{ <skill> = <text or path>; }`: the preferences reconcile links beside
@@ -83,6 +86,9 @@ let
   marketplace = import ./marketplace.nix { };
   inherit (marketplace) withNamePrefixSource;
   internal = import ./internal.nix { inherit nixpkgs; };
+  checkFragmentsLib = import ./check-fragments.nix { inherit lib; };
+
+  normalizedCheckFragments = checkFragmentsLib.normalizeMap "mkAggregateSkillsFlake" checkFragments;
 
   pp = if packagePrefix == null then internal.defaultPackagePrefix else packagePrefix;
 
@@ -105,6 +111,7 @@ let
           defaultSystems
           namespaceFn
           source
+          checkFragments
           ;
         packagePrefix = pp;
       };
@@ -400,6 +407,9 @@ in
 assert internal.resolveAgentProfile agent != null;
 assert builtins.isAttrs preferences;
 assert projectUpdateCommand == null || builtins.isString projectUpdateCommand;
+assert lib.assertMsg (
+  skillsDir != null || normalizedCheckFragments == { }
+) "mkAggregateSkillsFlake '${name}': checkFragments is only valid when `skillsDir` is set.";
 {
   # base per-skill keys (minus any top-level `exclude`) + base `default` /
   # `<name>-all` aggregates, then every source's prefixed skill keys merged on

@@ -102,6 +102,17 @@
   # each skill's discovered (pre-rename) name. Omitted from `meta` when
   # absent or null.
   longDescriptions ? { },
+  # Optional `check-fragments.yaml` catalog configuration attached as
+  # `passthru.checkFragments` on packaged skill and aggregate derivations
+  # (directly consumable by `norma.catalogs`). Accepts:
+  #   - `{ }` or `null`: no check fragments attached;
+  #   - a single catalog source (path, derivation, non-empty string, path-like
+  #     attrset, or `pkgs -> ...` function): attached to the aggregate
+  #     (`default` / `${name}`);
+  #   - an attrset mapping discovered (pre-rename) skill names to per-skill
+  #     catalog sources, plus optional `default` for the aggregate bundle
+  #     (use `lib.discoverCheckFragments ./linters` to populate automatically).
+  checkFragments ? { },
   # Injected by lib/default.nix from this flake's `self`. Same role as in
   # mk-skill-flake.nix.
   provenance,
@@ -113,39 +124,49 @@ let
   internal = import ./internal.nix { inherit nixpkgs; };
   mkSkillsEnv = import ./mk-skills-env.nix { };
   inherit (nixpkgs) lib;
+  checkFragmentsLib = import ./check-fragments.nix { inherit lib; };
 
   forAllSystems = internal.forAllSystems systems;
 
   discovered = internal.discoverSkills skillsDir;
+  checkFragmentsMap = checkFragmentsLib.normalizeMap "mkAllSkillsFlake" checkFragments;
+  perSkillCheckFragments = builtins.removeAttrs checkFragmentsMap [ "default" ];
+  exposedCheckFragments = lib.filterAttrs (_: v: v != null) checkFragmentsMap;
 
-  # A `scriptInputs`, `descriptions`, or `longDescriptions` key that names
-  # no discovered skill is an error, so a renamed skill can't silently lose
-  # its scripts' tools or Nix metadata.
+  # A `scriptInputs`, `descriptions`, `longDescriptions`, or per-skill
+  # `checkFragments` key that names no discovered skill is an error, so a
+  # renamed skill can't silently lose its tools, Nix metadata, or check catalog.
   discoveredNames = map (s: s.name) discovered;
-  unknownScriptInputs = lib.subtractLists discoveredNames (builtins.attrNames scriptInputs);
-  unknownDescriptions = lib.subtractLists discoveredNames (builtins.attrNames descriptions);
-  unknownLongDescriptions = lib.subtractLists discoveredNames (builtins.attrNames longDescriptions);
+  perSkillMaps = {
+    inherit scriptInputs descriptions longDescriptions;
+    checkFragments = perSkillCheckFragments;
+  };
+  unknownPerSkillMessages = lib.filter (m: m != null) (
+    lib.mapAttrsToList (
+      param: attrs:
+      let
+        unknown = lib.subtractLists discoveredNames (builtins.attrNames attrs);
+      in
+      if unknown == [ ] then
+        null
+      else
+        "mkAllSkillsFlake: ${param} names no discovered skill: ${lib.concatStringsSep ", " unknown}"
+    ) perSkillMaps
+  );
 
   pp = if packagePrefix == null then internal.defaultPackagePrefix else packagePrefix;
 
-  # The aggregate "all" bundle's owner namespace, resolved once from the
+  # The aggregate "all" bundle's attribute name, resolved once from the
   # source (the default `namespaceFn` ignores the per-skill name). Drives
   # the plural `agent-skills-<namespace>-all` key/appName.
-  aggNamespace = internal.resolveNamespace {
-    inherit namespaceFn;
-    ctx = internal.mkRenameContext {
-      name = "all";
-      inherit source;
-      toolingProvenance = provenance;
-    };
-  };
-  aggName =
-    if name != null then
+  aggName = internal.resolveAggregateName {
+    inherit
       name
-    else if aggNamespace == "" then
-      "agent-skills-all"
-    else
-      "agent-skills-${aggNamespace}-all";
+      namespaceFn
+      source
+      provenance
+      ;
+  };
 
   # Resolve rename + namespace + package key once per discovered skill, so
   # one canonical post-rename name and key flow into every downstream
@@ -177,13 +198,19 @@ let
 
   skillSetFor =
     system:
+    let
+      pkgs = nixpkgs.legacyPackages.${system};
+    in
     map (s: {
       inherit (s) name key;
       drv = internal.mkSkill system (
         {
           inherit (s) name src;
           originalSkillName = s.originalName;
-          scriptInputs = (scriptInputs.${s.originalName} or (_pkgs: [ ])) nixpkgs.legacyPackages.${system};
+          scriptInputs = (scriptInputs.${s.originalName} or (_pkgs: [ ])) pkgs;
+          checkFragments = checkFragmentsLib.resolveEntry "mkAllSkillsFlake (${s.originalName})" pkgs (
+            perSkillCheckFragments.${s.originalName} or null
+          );
           inherit extraDirs extraFiles provenance;
         }
         // lib.optionalAttrs (descriptions ? ${s.originalName}) {
@@ -213,19 +240,22 @@ let
   # each drv's `passthru.flakeSkillName`.
   aggregateFor =
     system:
-    mkSkillsEnv {
+    let
       pkgs = nixpkgs.legacyPackages.${system};
+    in
+    mkSkillsEnv {
+      inherit pkgs;
       name = aggName;
       skills = map (s: s.drv) (checkedSkillSetFor system);
+      checkFragments = checkFragmentsLib.resolveEntry "mkAllSkillsFlake (${aggName})" pkgs (
+        checkFragmentsMap.default or null
+      );
     };
 in
 assert internal.resolveAgentProfile agent != null;
-assert lib.assertMsg (unknownScriptInputs == [ ])
-  "mkAllSkillsFlake: scriptInputs names no discovered skill: ${lib.concatStringsSep ", " unknownScriptInputs}";
-assert lib.assertMsg (unknownDescriptions == [ ])
-  "mkAllSkillsFlake: descriptions names no discovered skill: ${lib.concatStringsSep ", " unknownDescriptions}";
-assert lib.assertMsg (unknownLongDescriptions == [ ])
-  "mkAllSkillsFlake: longDescriptions names no discovered skill: ${lib.concatStringsSep ", " unknownLongDescriptions}";
+assert lib.assertMsg (unknownPerSkillMessages == [ ]) (
+  lib.concatStringsSep "\n" unknownPerSkillMessages
+);
 {
   packages = forAllSystems (
     system:
@@ -262,4 +292,9 @@ assert lib.assertMsg (unknownLongDescriptions == [ ])
       }) (checkedSkillSetFor system)
     )
   );
+
+  # Normalized `checkFragments` catalog map (`default` + per-skill entries;
+  # `{ }` when omitted). Packaged derivations also carry their resolved entry
+  # on `passthru.checkFragments`.
+  checkFragments = exposedCheckFragments;
 }
