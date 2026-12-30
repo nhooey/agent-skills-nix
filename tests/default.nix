@@ -1803,7 +1803,8 @@ in
 
   # Evaluates `lib.mkSkillRepoFlake` on the passing fixture repo, verifies
   # `agent-skills-nixpkgs` aggregation compatibility, `formatter`, `apps`,
-  # `devShells`, default/custom `checkFragments` + `passthru.checkFragments`,
+  # `devShells`, default/custom `checkFragments` (`passthru.checkFragments` on
+  # per-skill drvs and `passthru.checkFragmentsBySkill` on aggregates),
   # `devFlake` merge (both attrset and function forms), and per-check disable
   # toggles.
   mk-skill-repo-flake-contract =
@@ -1824,7 +1825,6 @@ in
         good-skill = ./fixtures/check-fragments/repo/good-skill/check-fragments.yaml;
       };
       devExtraFragment = ./fixtures/check-fragments/repo/dev-extra.yaml;
-      repoDefaultFragment = ./fixtures/check-fragments/repo/check-fragments.yaml;
       withDevFlakeAttr = self.lib.mkSkillRepoFlake {
         inherit nixpkgs;
         src = ./fixtures/mechanical-checks/passing;
@@ -1836,7 +1836,6 @@ in
           devShells.${system}.citena = pkgs.mkShellNoCC { };
           checks.${system}.custom-dev = pkgs.runCommand "custom-dev-check" { } "touch $out";
           checkFragments = {
-            default = repoDefaultFragment;
             from-dev = devExtraFragment;
           };
         };
@@ -1857,6 +1856,22 @@ in
             '';
           };
       };
+      withDevFlakeDefaultFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkSkillRepoFlake {
+              inherit nixpkgs;
+              src = ./fixtures/mechanical-checks/passing;
+              owner = "acme";
+              name = "agent-skills-acme-passing-all";
+              devFlake = {
+                checkFragments = {
+                  default = devExtraFragment;
+                };
+              };
+            }).checkFragments
+            true
+        )).success;
       toggledOff = self.lib.mkSkillRepoFlake {
         inherit nixpkgs;
         src = ./fixtures/mechanical-checks/passing;
@@ -1908,12 +1923,13 @@ in
         )
         && (passingRepo.checkFragments == { })
         && !(pPkgs."agent-skill-acme-good-skill".passthru ? checkFragments)
+        && !(pPkgs."agent-skill-acme-good-skill".passthru ? checkFragmentsBySkill)
         && !(pPkgs.default.passthru ? checkFragments)
+        && !(pPkgs.default.passthru ? checkFragmentsBySkill)
         && (
           withDevFlakeAttr.checkFragments == (
             customFragments
             // {
-              default = repoDefaultFragment;
               from-dev = devExtraFragment;
             }
           )
@@ -1923,10 +1939,14 @@ in
           withDevFlakeAttr.bySkillName.${system}.good-skill.passthru.checkFragments
           == customFragments.good-skill
         )
-        && (devAttrPkgs.default.passthru.checkFragments == repoDefaultFragment)
-        && (devAttrPkgs."agent-skills-acme-passing-all".passthru.checkFragments == repoDefaultFragment)
+        && !(devAttrPkgs.default.passthru ? checkFragments)
+        && (devAttrPkgs.default.passthru.checkFragmentsBySkill == customFragments)
+        && !(devAttrPkgs."agent-skills-acme-passing-all".passthru ? checkFragments)
+        && (devAttrPkgs."agent-skills-acme-passing-all".passthru.checkFragmentsBySkill == customFragments)
         && (devFnPkgs."agent-skill-acme-good-skill".passthru.checkFragments == customFragments.good-skill)
-        && (devFnPkgs.default.passthru.checkFragments == customFragments.good-skill)
+        && !(devFnPkgs.default.passthru ? checkFragments)
+        && (devFnPkgs.default.passthru.checkFragmentsBySkill == customFragments)
+        && withDevFlakeDefaultFails
         && (withDevFlakeAttr.devShells.${system} ? "citena")
         && (withDevFlakeAttr.devShells.${system} ? "default")
         && (withDevFlakeAttr.checks.${system} ? "custom-dev")
@@ -1938,27 +1958,19 @@ in
       msg = "mk-skill-repo-flake-contract: builder outputs, aggregation compat, devFlake merge, checkFragments, or check toggles failed";
     };
 
-  # Verifies `checkFragments` / `passthru.checkFragments` across every builder
-  # and wrapper (`mkSkillFlake`, `mkAllSkillsFlake`, `mkSkillRepoFlake`,
-  # `mkSkillsEnv`, `withNamePrefix`, `withNamePrefixSource`,
-  # `mkAggregateSkillsFlake`, `mkCombination`, `discoverCheckFragments`),
-  # matching `norma`'s `flakeModules.default` resolution contract
-  # (`entry.passthru.checkFragments`) with Nix string context intact.
+  # Verifies singular `passthru.checkFragments` on single-skill derivations and
+  # lossless plural `passthru.checkFragmentsBySkill` on all multi-skill
+  # derivations (`mkSkillsEnv`, `mkCombination`, `mkAllSkillsFlake`,
+  # `mkSkillRepoFlake`, `mkAggregateSkillsFlake`, and prefixed `withNamePrefix`
+  # envs), plus fail-closed rejection of legacy root/`default` catalogs.
   check-fragments-passthru =
     let
+      checkFragmentsLib = import ../lib/check-fragments.nix { inherit lib; };
       multiDir = ./fixtures/check-fragments/multi;
-      multiAllCf = ./fixtures/check-fragments/multi/check-fragments.yaml;
       alphaCf = ./fixtures/check-fragments/multi/alpha/check-fragments.yaml;
       betaCf = ./fixtures/check-fragments/multi/beta/check-fragments.yaml;
+      altCf = ./fixtures/check-fragments/repo/dev-extra.yaml;
       discovered = self.lib.discoverCheckFragments multiDir;
-
-      # Mirrors `norma`'s `nix/flake-module.nix` `resolveCatalogEntry`.
-      resolveNormaCatalogEntry =
-        entry:
-        if builtins.isAttrs entry && entry ? passthru && entry.passthru ? checkFragments then
-          "${entry.passthru.checkFragments}"
-        else
-          "${entry}";
 
       # 1. `mkSkillFlake`: static path, per-system `pkgs -> drv`, and absent.
       singleStatic = self.lib.mkSkillFlake {
@@ -1985,23 +1997,14 @@ in
       singlePerSystemDrv = singlePerSystem.packages.${system}.default;
       singleNoneDrv = singleNone.packages.${system}.default;
 
-      # 2. `mkAllSkillsFlake`: discovered map (`default` + per-skill), single
-      #    path, single per-skill auto-propagating to aggregate, 2 distinct
-      #    per-skill without `default` (aggregate omits), shared file across 2
-      #    skills (aggregate propagates), and `renameFn` pre-rename keying.
+      # 2. `mkAllSkillsFlake`: discovered map, single per-skill, two distinct
+      #    per-skill, none, and `renameFn` effective-name keying.
       allDiscovered = self.lib.mkAllSkillsFlake {
         inherit nixpkgs;
         namespaceFn = _: "";
         skillsDir = ./fixtures/examples/example-skills-dir;
         name = "all-discovered";
         checkFragments = discovered;
-      };
-      allSinglePath = self.lib.mkAllSkillsFlake {
-        inherit nixpkgs;
-        namespaceFn = _: "";
-        skillsDir = ./fixtures/examples/example-skills-dir;
-        name = "all-single-path";
-        checkFragments = multiAllCf;
       };
       allOnePerSkill = self.lib.mkAllSkillsFlake {
         inherit nixpkgs;
@@ -2022,15 +2025,11 @@ in
           beta = betaCf;
         };
       };
-      allTwoShared = self.lib.mkAllSkillsFlake {
+      allNone = self.lib.mkAllSkillsFlake {
         inherit nixpkgs;
         namespaceFn = _: "";
         skillsDir = ./fixtures/examples/example-skills-dir;
-        name = "all-two-shared";
-        checkFragments = {
-          alpha = multiAllCf;
-          beta = multiAllCf;
-        };
+        name = "all-none";
       };
       allRenamed = self.lib.mkAllSkillsFlake {
         inherit nixpkgs;
@@ -2040,46 +2039,90 @@ in
         renameFn = ctx: "renamed-${ctx.name}";
         checkFragments = {
           alpha = alphaCf;
+          beta = betaCf;
         };
       };
 
-      # 3. `withNamePrefix` (single + env) and `mkSkillsEnv`.
+      # 3. `withNamePrefix` (single + env) and `mkSkillsEnv` (lossless, explicit,
+      #    nested `checkFragmentsBySkill`, and empty).
       prefixedSingle = self.lib.withNamePrefix {
         inherit pkgs;
         namePrefix = "px";
         skill = singleStaticDrv;
       };
-      prefixedEnvExplicit = self.lib.withNamePrefix {
+      prefixedEnv = self.lib.withNamePrefix {
         inherit pkgs;
         namePrefix = "px";
         skill = allDiscovered.packages.${system}.default;
       };
-      prefixedEnvDistinct = self.lib.withNamePrefix {
+      prefixedEnvExtraOnly = self.lib.withNamePrefix {
         inherit pkgs;
         namePrefix = "px";
-        skill = allTwoDistinct.packages.${system}.default;
+        skill = self.lib.mkSkillsEnv {
+          inherit pkgs;
+          name = "env-extra-only";
+          skills = [
+            allNone.bySkillName.${system}.alpha
+            allNone.bySkillName.${system}.beta
+          ];
+          checkFragmentsBySkill = {
+            alpha = alphaCf;
+            beta = betaCf;
+          };
+        };
       };
-      envExplicit = self.lib.mkSkillsEnv {
+      envTwoDistinct = self.lib.mkSkillsEnv {
         inherit pkgs;
-        name = "env-explicit";
+        name = "env-two-distinct";
         skills = [
           allTwoDistinct.bySkillName.${system}.alpha
           allTwoDistinct.bySkillName.${system}.beta
         ];
-        checkFragments = multiAllCf;
+      };
+      envExplicitMerge = self.lib.mkSkillsEnv {
+        inherit pkgs;
+        name = "env-explicit-merge";
+        skills = [
+          allOnePerSkill.bySkillName.${system}.alpha
+          allOnePerSkill.bySkillName.${system}.beta
+        ];
+        checkFragmentsBySkill = {
+          alpha = alphaCf;
+          beta = betaCf;
+        };
+      };
+      envNestedDrv = allNone.bySkillName.${system}.alpha.overrideAttrs (old: {
+        passthru = (old.passthru or { }) // {
+          checkFragmentsBySkill = {
+            alpha = alphaCf;
+          };
+        };
+      });
+      envWithNested = self.lib.mkSkillsEnv {
+        inherit pkgs;
+        name = "env-nested";
+        skills = [
+          envNestedDrv
+          allTwoDistinct.bySkillName.${system}.beta
+        ];
+      };
+      envEmpty = self.lib.mkSkillsEnv {
+        inherit pkgs;
+        name = "env-empty";
+        skills = [
+          allNone.bySkillName.${system}.alpha
+          allNone.bySkillName.${system}.beta
+        ];
       };
 
       # 4. `mkAggregateSkillsFlake` (verbatim + prefixed + local base) and
-      #    `mkCombination` (explicit + auto-propagated + per-system fn).
+      #    `mkCombination` (multi-skill lossless + explicit + per-system fn).
       aggWithCf = self.lib.mkAggregateSkillsFlake {
         inherit nixpkgs;
         namespaceFn = _: "";
         name = "agg-cf";
         skillsDir = ./fixtures/examples/example-skills-dir;
-        checkFragments = {
-          default = multiAllCf;
-          alpha = alphaCf;
-        };
+        checkFragments = discovered;
         sources = [
           {
             source = singleStatic;
@@ -2087,30 +2130,64 @@ in
           }
         ];
       };
-      comboExplicit = self.lib.mkCombination {
-        inherit nixpkgs;
-        name = "combo-cf-explicit";
-        sources = [ { source = allTwoDistinct; } ];
-        checkFragments = multiAllCf;
-      };
       comboAuto = self.lib.mkCombination {
         inherit nixpkgs;
         name = "combo-cf-auto";
         sources = [
+          { source = allTwoDistinct; }
           {
             source = singleStatic;
             prefix = "cx";
           }
         ];
       };
-      comboFn = self.lib.mkCombination {
+      comboExplicit = self.lib.mkCombination {
         inherit nixpkgs;
-        name = "combo-cf-fn";
-        sources = [ { source = allTwoDistinct; } ];
-        checkFragments = p: p.writeText "combo-cf.yaml" (builtins.readFile multiAllCf);
+        name = "combo-cf-explicit";
+        sources = [ { source = allNone; } ];
+        checkFragmentsBySkill = {
+          alpha = alphaCf;
+          beta = p: p.writeText "combo-beta.yaml" (builtins.readFile betaCf);
+        };
       };
+      comboAutoBySkill = comboAuto.env.${system}.passthru.checkFragmentsBySkill;
+      comboExplicitBySkill = comboExplicit.env.${system}.passthru.checkFragmentsBySkill;
 
       # 5. Fail-closed error cases.
+      legacyRootDirFails =
+        !(builtins.tryEval (
+          builtins.deepSeq (self.lib.discoverCheckFragments ./fixtures/check-fragments/legacy-root) true
+        )).success;
+      legacyDefaultDirFails =
+        !(builtins.tryEval (
+          builtins.deepSeq (self.lib.discoverCheckFragments ./fixtures/check-fragments/legacy-default-dir) true
+        )).success;
+      allDefaultKeyFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkAllSkillsFlake {
+              inherit nixpkgs;
+              namespaceFn = _: "";
+              skillsDir = ./fixtures/examples/example-skills-dir;
+              name = "default-key-cf";
+              checkFragments = {
+                default = alphaCf;
+              };
+            }).checkFragments
+            true
+        )).success;
+      allSingleSourceFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkAllSkillsFlake {
+              inherit nixpkgs;
+              namespaceFn = _: "";
+              skillsDir = ./fixtures/examples/example-skills-dir;
+              name = "single-source-cf";
+              checkFragments = alphaCf;
+            }).checkFragments
+            true
+        )).success;
       unknownSkillFails =
         !(builtins.tryEval (
           builtins.deepSeq
@@ -2160,88 +2237,218 @@ in
               inherit nixpkgs;
               name = "agg-cf-no-dir";
               sources = [ { source = singleStatic; } ];
-              checkFragments = multiAllCf;
+              checkFragments = {
+                example-skill = alphaCf;
+              };
             }).packages.${system}
             true
         )).success;
-      invalidEnvFails =
+      invalidEnvListFails =
         !(builtins.tryEval (
           builtins.deepSeq
             (self.lib.mkSkillsEnv {
               inherit pkgs;
-              name = "env-invalid-cf";
+              name = "env-invalid-list";
               skills = [ singleNoneDrv ];
-              checkFragments = [ alphaCf ];
+              checkFragmentsBySkill = [ alphaCf ];
             }).passthru
             true
         )).success;
+      invalidEnvDefaultFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkSkillsEnv {
+              inherit pkgs;
+              name = "env-invalid-default";
+              skills = [ singleNoneDrv ];
+              checkFragmentsBySkill = {
+                default = alphaCf;
+              };
+            }).passthru
+            true
+        )).success;
+      invalidEnvUnknownFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkSkillsEnv {
+              inherit pkgs;
+              name = "env-invalid-unknown";
+              skills = [ singleNoneDrv ];
+              checkFragmentsBySkill = {
+                other-skill = alphaCf;
+              };
+            }).passthru
+            true
+        )).success;
+      conflictingEnvFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkSkillsEnv {
+              inherit pkgs;
+              name = "env-conflict";
+              skills = [ allTwoDistinct.bySkillName.${system}.alpha ];
+              checkFragmentsBySkill = {
+                alpha = altCf;
+              };
+            }).passthru
+            true
+        )).success;
+      comboDefaultKeyFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkCombination {
+              inherit nixpkgs;
+              name = "combo-default-key";
+              sources = [ { source = allNone; } ];
+              checkFragmentsBySkill = {
+                default = alphaCf;
+              };
+            }).env.${system}.passthru
+            true
+        )).success;
+      comboSingleSourceFails =
+        !(builtins.tryEval (
+          builtins.deepSeq
+            (self.lib.mkCombination {
+              inherit nixpkgs;
+              name = "combo-single-source";
+              sources = [ { source = allNone; } ];
+              checkFragmentsBySkill = alphaCf;
+            }).env.${system}.passthru
+            true
+        )).success;
 
-      resolvedStatic = resolveNormaCatalogEntry singleStaticDrv;
-      resolvedPerSystem = resolveNormaCatalogEntry singlePerSystemDrv;
-      resolvedAggregate = resolveNormaCatalogEntry allDiscovered.packages.${system}.default;
-      resolvedComboFn = resolveNormaCatalogEntry comboFn.env.${system};
+      expectedLibExports = [
+        "assertValidOrNull"
+        "assertValidSource"
+        "collectFromMembers"
+        "discoverCheckFragments"
+        "isSource"
+        "mergeBySkillMaps"
+        "normalizeMap"
+        "passthroughAttrs"
+        "passthroughBySkillAttrs"
+        "prefixBySkillMap"
+        "resolveEntry"
+        "validateBySkillMap"
+      ];
     in
     mkEvalCheck {
       name = "check-fragments-passthru";
       cond =
+        # Exact `lib/check-fragments.nix` export surface (lossy merger removed)
+        builtins.attrNames checkFragmentsLib == expectedLibExports
         # `discoverCheckFragments` shape
-        discovered == {
-          default = multiAllCf;
-          alpha = alphaCf;
-          beta = betaCf;
-        }
-        # `mkSkillFlake`
+        &&
+          discovered == {
+            alpha = alphaCf;
+            beta = betaCf;
+          }
+        # `mkSkillFlake` (singular only)
         && singleStaticDrv.passthru.checkFragments == alphaCf
         && singleStatic.packages.${system}."agent-skill-example-skill".passthru.checkFragments == alphaCf
+        && !(singleStaticDrv.passthru ? checkFragmentsBySkill)
         && lib.isDerivation singlePerSystemDrv.passthru.checkFragments
+        && !(singlePerSystemDrv.passthru ? checkFragmentsBySkill)
         && !(singleNoneDrv.passthru ? checkFragments)
-        # `mkAllSkillsFlake`
+        && !(singleNoneDrv.passthru ? checkFragmentsBySkill)
+        # `mkAllSkillsFlake` (singular on per-skill, lossless plural on aggregate)
         && allDiscovered.checkFragments == discovered
         && allDiscovered.packages.${system}."agent-skill-alpha".passthru.checkFragments == alphaCf
         && allDiscovered.packages.${system}."agent-skill-beta".passthru.checkFragments == betaCf
+        && !(allDiscovered.packages.${system}."agent-skill-alpha".passthru ? checkFragmentsBySkill)
         && allDiscovered.bySkillName.${system}.alpha.passthru.checkFragments == alphaCf
-        && allDiscovered.packages.${system}.default.passthru.checkFragments == multiAllCf
-        && allDiscovered.packages.${system}.all-discovered.passthru.checkFragments == multiAllCf
-        && allSinglePath.checkFragments == { default = multiAllCf; }
-        && allSinglePath.packages.${system}.default.passthru.checkFragments == multiAllCf
-        && !(allSinglePath.packages.${system}."agent-skill-alpha".passthru ? checkFragments)
+        && !(allDiscovered.packages.${system}.default.passthru ? checkFragments)
+        && allDiscovered.packages.${system}.default.passthru.checkFragmentsBySkill == discovered
+        && !(allDiscovered.packages.${system}.all-discovered.passthru ? checkFragments)
+        && allDiscovered.packages.${system}.all-discovered.passthru.checkFragmentsBySkill == discovered
         && allOnePerSkill.packages.${system}."agent-skill-alpha".passthru.checkFragments == alphaCf
         && !(allOnePerSkill.packages.${system}."agent-skill-beta".passthru ? checkFragments)
-        && allOnePerSkill.packages.${system}.default.passthru.checkFragments == alphaCf
+        && !(allOnePerSkill.packages.${system}.default.passthru ? checkFragments)
+        &&
+          allOnePerSkill.packages.${system}.default.passthru.checkFragmentsBySkill == {
+            alpha = alphaCf;
+          }
         && allTwoDistinct.packages.${system}."agent-skill-alpha".passthru.checkFragments == alphaCf
         && allTwoDistinct.packages.${system}."agent-skill-beta".passthru.checkFragments == betaCf
         && !(allTwoDistinct.packages.${system}.default.passthru ? checkFragments)
-        && allTwoShared.packages.${system}.default.passthru.checkFragments == multiAllCf
+        && allTwoDistinct.packages.${system}.default.passthru.checkFragmentsBySkill == discovered
+        && !(allNone.packages.${system}.default.passthru ? checkFragments)
+        && !(allNone.packages.${system}.default.passthru ? checkFragmentsBySkill)
         && allRenamed.bySkillName.${system}."renamed-alpha".passthru.checkFragments == alphaCf
-        && allRenamed.packages.${system}.default.passthru.checkFragments == alphaCf
+        && allRenamed.bySkillName.${system}."renamed-beta".passthru.checkFragments == betaCf
+        && !(allRenamed.packages.${system}.default.passthru ? checkFragments)
+        &&
+          allRenamed.packages.${system}.default.passthru.checkFragmentsBySkill == {
+            renamed-alpha = alphaCf;
+            renamed-beta = betaCf;
+          }
         # `withNamePrefix` + `mkSkillsEnv`
         && prefixedSingle.passthru.checkFragments == alphaCf
-        && prefixedEnvExplicit.passthru.checkFragments == multiAllCf
-        && (lib.all (m: m.drv.passthru ? checkFragments) prefixedEnvExplicit.passthru.flakeSkillsEnv)
-        && !(prefixedEnvDistinct.passthru ? checkFragments)
-        && (lib.all (m: m.drv.passthru ? checkFragments) prefixedEnvDistinct.passthru.flakeSkillsEnv)
-        && envExplicit.passthru.checkFragments == multiAllCf
+        && !(prefixedSingle.passthru ? checkFragmentsBySkill)
+        && !(prefixedEnv.passthru ? checkFragments)
+        &&
+          prefixedEnv.passthru.checkFragmentsBySkill == {
+            px-alpha = alphaCf;
+            px-beta = betaCf;
+          }
+        && (lib.all (m: m.drv.passthru ? checkFragments) prefixedEnv.passthru.flakeSkillsEnv)
+        && !(prefixedEnvExtraOnly.passthru ? checkFragments)
+        &&
+          prefixedEnvExtraOnly.passthru.checkFragmentsBySkill == {
+            px-alpha = alphaCf;
+            px-beta = betaCf;
+          }
+        && !(envTwoDistinct.passthru ? checkFragments)
+        && envTwoDistinct.passthru.checkFragmentsBySkill == discovered
+        && !(envExplicitMerge.passthru ? checkFragments)
+        && envExplicitMerge.passthru.checkFragmentsBySkill == discovered
+        && !(envWithNested.passthru ? checkFragments)
+        && envWithNested.passthru.checkFragmentsBySkill == discovered
+        && !(envEmpty.passthru ? checkFragments)
+        && !(envEmpty.passthru ? checkFragmentsBySkill)
         # `mkAggregateSkillsFlake` + `mkCombination`
         && aggWithCf.packages.${system}."agent-skill-up-example-skill".passthru.checkFragments == alphaCf
         && aggWithCf.packages.${system}."agent-skill-alpha".passthru.checkFragments == alphaCf
-        && aggWithCf.packages.${system}.default.passthru.checkFragments == multiAllCf
-        && comboExplicit.env.${system}.passthru.checkFragments == multiAllCf
-        && comboExplicit.packages.${system}."agent-skill-alpha".passthru.checkFragments == alphaCf
-        && comboAuto.env.${system}.passthru.checkFragments == alphaCf
+        && aggWithCf.packages.${system}."agent-skill-beta".passthru.checkFragments == betaCf
+        && !(aggWithCf.packages.${system}.default.passthru ? checkFragments)
+        && aggWithCf.packages.${system}.default.passthru.checkFragmentsBySkill == discovered
+        && comboAuto.packages.${system}."agent-skill-alpha".passthru.checkFragments == alphaCf
+        && comboAuto.packages.${system}."agent-skill-beta".passthru.checkFragments == betaCf
         && comboAuto.packages.${system}."agent-skill-cx-example-skill".passthru.checkFragments == alphaCf
-        && lib.isDerivation comboFn.env.${system}.passthru.checkFragments
-        # `norma.catalogs` resolution contract + Nix string context preservation
-        && builtins.hasContext resolvedStatic
-        && builtins.hasContext resolvedPerSystem
-        && builtins.hasContext resolvedAggregate
-        && builtins.hasContext resolvedComboFn
+        && !(comboAuto.env.${system}.passthru ? checkFragments)
+        &&
+          comboAutoBySkill == {
+            alpha = alphaCf;
+            beta = betaCf;
+            cx-example-skill = alphaCf;
+          }
+        && !(comboExplicit.env.${system}.passthru ? checkFragments)
+        && comboExplicitBySkill.alpha == alphaCf
+        && lib.isDerivation comboExplicitBySkill.beta
+        # Nix string context preserved on every resolved entry
+        && builtins.hasContext "${singleStaticDrv.passthru.checkFragments}"
+        && builtins.hasContext "${singlePerSystemDrv.passthru.checkFragments}"
+        && builtins.hasContext "${comboAutoBySkill.alpha}"
+        && builtins.hasContext "${comboAutoBySkill.beta}"
+        && builtins.hasContext "${comboAutoBySkill.cx-example-skill}"
+        && builtins.hasContext "${comboExplicitBySkill.beta}"
         # Fail-closed validation
+        && legacyRootDirFails
+        && legacyDefaultDirFails
+        && allDefaultKeyFails
+        && allSingleSourceFails
         && unknownSkillFails
         && invalidValueFails
         && invalidSingleFails
         && aggWithoutSkillsDirFails
-        && invalidEnvFails;
-      msg = "check-fragments-passthru: checkFragments / passthru.checkFragments contract failed";
+        && invalidEnvListFails
+        && invalidEnvDefaultFails
+        && invalidEnvUnknownFails
+        && conflictingEnvFails
+        && comboDefaultKeyFails
+        && comboSingleSourceFails;
+      msg = "check-fragments-passthru: checkFragments / checkFragmentsBySkill contract failed";
     };
 
   # Builds every default check emitted by `lib.mkSkillRepoFlake` on the passing

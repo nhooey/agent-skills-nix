@@ -102,16 +102,14 @@
   # each skill's discovered (pre-rename) name. Omitted from `meta` when
   # absent or null.
   longDescriptions ? { },
-  # Optional `check-fragments.yaml` catalog configuration attached as
-  # `passthru.checkFragments` on packaged skill and aggregate derivations
-  # (directly consumable by `norma.catalogs`). Accepts:
-  #   - `{ }` or `null`: no check fragments attached;
-  #   - a single catalog source (path, derivation, non-empty string, path-like
-  #     attrset, or `pkgs -> ...` function): attached to the aggregate
-  #     (`default` / `${name}`);
-  #   - an attrset mapping discovered (pre-rename) skill names to per-skill
-  #     catalog sources, plus optional `default` for the aggregate bundle
-  #     (use `lib.discoverCheckFragments ./linters` to populate automatically).
+  # Optional per-skill `check-fragments.yaml` catalog map attached as
+  # `passthru.checkFragments` on each packaged skill derivation and merged
+  # losslessly into `passthru.checkFragmentsBySkill` on the aggregate
+  # (`default` / `${name}`) package (directly consumable by `norma.catalogs`).
+  # Accepts `{ }` or `null`, or an attrset mapping discovered (pre-rename)
+  # skill names to catalog sources or `pkgs -> source | null` functions (use
+  # `lib.discoverCheckFragments ./linters` to populate automatically).
+  # Single-catalog values and legacy `default` keys fail evaluation.
   checkFragments ? { },
   # Injected by lib/default.nix from this flake's `self`. Same role as in
   # mk-skill-flake.nix.
@@ -130,7 +128,6 @@ let
 
   discovered = internal.discoverSkills skillsDir;
   checkFragmentsMap = checkFragmentsLib.normalizeMap "mkAllSkillsFlake" checkFragments;
-  perSkillCheckFragments = builtins.removeAttrs checkFragmentsMap [ "default" ];
   exposedCheckFragments = lib.filterAttrs (_: v: v != null) checkFragmentsMap;
 
   # A `scriptInputs`, `descriptions`, `longDescriptions`, or per-skill
@@ -139,7 +136,7 @@ let
   discoveredNames = map (s: s.name) discovered;
   perSkillMaps = {
     inherit scriptInputs descriptions longDescriptions;
-    checkFragments = perSkillCheckFragments;
+    checkFragments = checkFragmentsMap;
   };
   unknownPerSkillMessages = lib.filter (m: m != null) (
     lib.mapAttrsToList (
@@ -209,7 +206,7 @@ let
           originalSkillName = s.originalName;
           scriptInputs = (scriptInputs.${s.originalName} or (_pkgs: [ ])) pkgs;
           checkFragments = checkFragmentsLib.resolveEntry "mkAllSkillsFlake (${s.originalName})" pkgs (
-            perSkillCheckFragments.${s.originalName} or null
+            checkFragmentsMap.${s.originalName} or null
           );
           inherit extraDirs extraFiles provenance;
         }
@@ -240,16 +237,10 @@ let
   # each drv's `passthru.flakeSkillName`.
   aggregateFor =
     system:
-    let
-      pkgs = nixpkgs.legacyPackages.${system};
-    in
     mkSkillsEnv {
-      inherit pkgs;
+      pkgs = nixpkgs.legacyPackages.${system};
       name = aggName;
       skills = map (s: s.drv) (checkedSkillSetFor system);
-      checkFragments = checkFragmentsLib.resolveEntry "mkAllSkillsFlake (${aggName})" pkgs (
-        checkFragmentsMap.default or null
-      );
     };
 in
 assert internal.resolveAgentProfile agent != null;
@@ -293,8 +284,8 @@ assert lib.assertMsg (unknownPerSkillMessages == [ ]) (
     )
   );
 
-  # Normalized `checkFragments` catalog map (`default` + per-skill entries;
-  # `{ }` when omitted). Packaged derivations also carry their resolved entry
-  # on `passthru.checkFragments`.
+  # Normalized per-skill `checkFragments` catalog map (`{ }` when omitted).
+  # Per-skill derivations expose singular `passthru.checkFragments`; the
+  # aggregate (`default` / `${aggName}`) exposes `passthru.checkFragmentsBySkill`.
   checkFragments = exposedCheckFragments;
 }

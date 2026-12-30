@@ -42,11 +42,11 @@
   # List of skill derivations produced by `mkSkillFlake` /
   # `mkAllSkillsFlake`. Each must carry `passthru.flakeSkillName`.
   skills,
-  # Optional `check-fragments.yaml` catalog (path, derivation, non-empty
-  # string, or path-like attrset) attached to `passthru.checkFragments`.
-  # When null, propagates the member catalog automatically if every member
-  # carrying `passthru.checkFragments` resolves to the same single catalog.
-  checkFragments ? null,
+  # Optional `{ <skill-name> = <source>; }` map merged losslessly with
+  # member `passthru.checkFragments` / `passthru.checkFragmentsBySkill` onto
+  # `passthru.checkFragmentsBySkill` (omitted when empty). Every key must
+  # match a member's `flakeSkillName`.
+  checkFragmentsBySkill ? { },
 }:
 let
   inherit (pkgs) lib;
@@ -75,16 +75,24 @@ let
     skills = members;
   };
 
-  memberCheckFragments = lib.filter (v: v != null) (
-    map (m: m.drv.passthru.checkFragments or null) checkedMembers
-  );
-
-  effectiveCheckFragments =
-    if checkFragments != null then
-      checkFragmentsLib.assertValidSource "mkSkillsEnv '${name}'" checkFragments
+  extraBySkill =
+    if checkFragmentsBySkill == null then
+      { }
     else
-      checkFragmentsLib.uniqueOrNull memberCheckFragments;
+      checkFragmentsLib.validateBySkillMap "mkSkillsEnv '${name}'" checkFragmentsBySkill;
+  memberNames = map (m: m.name) checkedMembers;
+  unknownExtraKeys = lib.subtractLists memberNames (builtins.attrNames extraBySkill);
+
+  memberBySkill = checkFragmentsLib.collectFromMembers "mkSkillsEnv '${name}'" checkedMembers;
+  effectiveBySkill = checkFragmentsLib.mergeBySkillMaps "mkSkillsEnv '${name}'" [
+    memberBySkill
+    extraBySkill
+  ];
 in
+assert lib.assertMsg (unknownExtraKeys == [ ]) (
+  "mkSkillsEnv '${name}': checkFragmentsBySkill names no member skill: "
+  + lib.concatStringsSep ", " unknownExtraKeys
+);
 pkgs.symlinkJoin {
   inherit name;
   paths = map (m: m.drv) checkedMembers;
@@ -92,5 +100,5 @@ pkgs.symlinkJoin {
     isFlakeSkillsEnv = true;
     flakeSkillsEnv = checkedMembers;
   }
-  // checkFragmentsLib.passthroughAttrs effectiveCheckFragments;
+  // checkFragmentsLib.passthroughBySkillAttrs effectiveBySkill;
 }

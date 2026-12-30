@@ -70,9 +70,9 @@ in
   mkSkillRepoFlake =
     args: import ./mk-skill-repo-flake.nix (args // { inherit provenance defaultSystems; });
 
-  # Discover canonical `check-fragments.yaml` catalogs (`<dir>/check-fragments.yaml`
-  # as `default` and `<dir>/<skill>/check-fragments.yaml` per skill) for passing
-  # to `mkAllSkillsFlake` / `mkSkillRepoFlake`.
+  # Discover canonical per-skill `<dir>/<skill>/check-fragments.yaml` catalogs
+  # for passing to `mkAllSkillsFlake` / `mkSkillRepoFlake`. Rejects legacy root
+  # `<dir>/check-fragments.yaml` and `default/check-fragments.yaml`.
   inherit (import ./check-fragments.nix { inherit lib; }) discoverCheckFragments;
 
   # Multi-skill env (the `pkgs.buildEnv` analogue for skills). Takes

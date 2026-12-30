@@ -1,7 +1,7 @@
 schema_version: "1.0"
-catalog_id: example-repo
+catalog_id: legacy-root
 checks:
-  - rule_id: example.repo.shellcheck
+  - rule_id: legacy.root.shellcheck
     tool: shellcheck
     modality: deterministic
     kind: linter_rule

@@ -128,7 +128,9 @@ if isEnv then
     inherit pkgs;
     name = "${validPrefix}-${skill.name or "agent-skills-env"}";
     skills = map (m: wrapOne m.drv) skill.passthru.flakeSkillsEnv;
-    checkFragments = skill.passthru.checkFragments or null;
+    checkFragmentsBySkill = checkFragmentsLib.prefixBySkillMap validPrefix (
+      skill.passthru.checkFragmentsBySkill or { }
+    );
   }
 else if isSkill then
   wrapOne skill

@@ -27,24 +27,29 @@
   preferences ? { },
   # Identical to mkAggregateSkillsFlake.projectUpdateCommand.
   projectUpdateCommand ? null,
-  # Optional `check-fragments.yaml` catalog (path, derivation, non-empty
-  # string, path-like attrset, or `pkgs -> ...` function) attached to
-  # `env.<system>.passthru.checkFragments`. When null, `mkSkillsEnv`
-  # propagates a single unique member catalog automatically.
-  checkFragments ? null,
+  # Optional per-skill `{ <skill-name> = <source | pkgs -> source | null>; }`
+  # map merged losslessly with member `passthru.checkFragments` /
+  # `passthru.checkFragmentsBySkill` onto
+  # `env.<system>.passthru.checkFragmentsBySkill` (omitted when empty).
+  # Every key must match a member skill name; single-catalog values and legacy
+  # `default` keys fail evaluation.
+  checkFragmentsBySkill ? { },
   systems ? defaultSystems,
   # Injected by lib/default.nix, as in the other builders.
   provenance,
   defaultSystems,
 }:
 let
+  inherit (nixpkgs) lib;
   internal = import ./internal.nix { inherit nixpkgs; };
   mkSkillsEnv = import ./mk-skills-env.nix { };
-  checkFragmentsLib = import ./check-fragments.nix { inherit (nixpkgs) lib; };
+  checkFragmentsLib = import ./check-fragments.nix { inherit lib; };
 
   pp = if packagePrefix == null then internal.defaultPackagePrefix else packagePrefix;
 
   forAllSystems = internal.forAllSystems systems;
+
+  normalizedCheckFragmentsBySkill = checkFragmentsLib.normalizeMap "mkCombination (${envName})" checkFragmentsBySkill;
 
   # The whole install/reconcile surface AND the source-able package set;
   # a combination *is* this plus an env, so reuse it verbatim.
@@ -74,12 +79,17 @@ let
     let
       pkgs = nixpkgs.legacyPackages.${system};
       attrs = agg.packages.${system};
+      resolvedBySkill = lib.filterAttrs (_: v: v != null) (
+        lib.mapAttrs (
+          skillName: raw: checkFragmentsLib.resolveEntry "mkCombination (${envName}, ${skillName})" pkgs raw
+        ) normalizedCheckFragmentsBySkill
+      );
     in
     mkSkillsEnv {
       inherit pkgs;
       name = envName;
       skills = map (k: attrs.${k}) (internal.skillKeysWithPrefix attrs pp);
-      checkFragments = checkFragmentsLib.resolveEntry "mkCombination (${envName})" pkgs checkFragments;
+      checkFragmentsBySkill = resolvedBySkill;
     };
 in
 {
