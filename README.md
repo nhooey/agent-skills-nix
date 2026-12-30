@@ -200,7 +200,7 @@ agent-skills-nix.lib.mkAllSkillsFlake {
   extraDirs      = [ ];           # additional top-level dirs (applied to every discovered skill)
   extraFiles     = [ ];           # additional top-level files (shell globs; applied to every discovered skill)
   scriptInputs   = { };           # per skill: { my-skill = pkgs: [ pkgs.babashka ]; }
-  checkFragments = { };           # aggregate path/drv or { default = ...; <skill> = ...; } (or lib.discoverCheckFragments ./linters)
+  checkFragments = { };           # per-skill map { <skill> = ...; } (or lib.discoverCheckFragments ./linters)
   # rename (optional) — see "Renaming & name collisions" below:
   renameFn       = ctx: ctx.name;            # identity (no rename)
   source         = null;                     # skills' origin repo, for ctx.source.* / namespaceFn
@@ -219,7 +219,7 @@ agent-skills-nix.lib.mkAllSkillsFlake {
 | `extraDirs`  | no       | `[ ]`                                                                | Additional top-level directories to ship into each discovered skill's install. Applied uniformly to every skill; missing dirs are silently ignored. |
 | `extraFiles` | no       | `[ ]`                                                                | Additional top-level files to ship at each discovered skill's install root. Each entry is a shell glob evaluated per-skill (nullglob: no-match silently dropped; directory matches are skipped). |
 | `scriptInputs` | no     | `{ }`                                                                | Attrset from a discovered skill's name (before `renameFn`) to a `pkgs: [ … ]` function, as mkSkillFlake's `scriptInputs`. A name that matches no discovered skill is an eval error. |
-| `checkFragments` | no   | `{ }`                                                                | Check-fragments catalog configuration attached as `passthru.checkFragments` on packaged skill and aggregate derivations (directly consumable by `norma.catalogs`). Accepts `null`, `{ }`, a single catalog source/function (attached to `default` / `${name}`), or an attrset mapping discovered (pre-rename) skill names (plus optional `default`) to catalog sources. Use `lib.discoverCheckFragments ./linters` to populate `<dir>/check-fragments.yaml` as `default` and `<dir>/<skill>/check-fragments.yaml` per skill. Any unknown per-skill key fails evaluation. |
+| `checkFragments` | no   | `{ }`                                                                | Per-skill check-fragments catalog map attached as `passthru.checkFragments` on each packaged skill derivation and merged losslessly into `passthru.checkFragmentsBySkill` on the aggregate (`default` / `${name}`) package. Accepts `null`, `{ }`, or an attrset mapping discovered (pre-rename) skill names to catalog sources or `pkgs -> source | null` functions. Use `lib.discoverCheckFragments ./linters` to populate `<dir>/<skill>/check-fragments.yaml` per skill. Single-catalog values, legacy `default` keys, and unknown skill keys fail evaluation. |
 | `renameFn`   | no       | `ctx: ctx.name`                                                      | Per-skill name formula. See [Renaming & name collisions](#renaming--avoiding-claude-code-name-collisions). |
 | `source`     | no       | `null`                                                               | The skills' origin repo, supplied from your flake `self` (+ owner/repo). The default `namespaceFn` reads `ctx.source.owner`; also feeds `renameFn`'s `ctx.source.*`. |
 | `namespaceFn`| no       | `ctx: ctx.source.owner`                                             | Owner segment spliced into every per-skill package key (and `agent-skills-<segment>-all`). Non-empty string → used; `""` omits it; `null` (default with no derivable owner) is a hard eval error. Touches only keys, not installed names. |
@@ -242,7 +242,7 @@ Returns:
     ${skillName1} = <skill 1 derivation>;
     ${skillName2} = <skill 2 derivation>;
   });
-  # Normalized check-fragments map (`default` + per-skill entries; `{ }` when unset).
+  # Normalized per-skill check-fragments map (`{ }` when unset).
   checkFragments = { ... };
   apps = forAllSystems (system: {
     default   = { type = "app"; program = "<aggregate preview>"; };
@@ -374,7 +374,7 @@ Rules and guarantees:
 A downstream consumer pulling someone else's skill pack as a flake input has no way to rename it without rebuilding the upstream source.
 
 `lib.withNamePrefix` is the consumer-side escape hatch.
-It takes a pre-built skill (or skills env), copies its contents under a `<prefix>-<oldName>` directory, rewrites `SKILL.md` frontmatter `name:` and the `.agent-skills-nix-managed.json` sentinel `skillName`, and refreshes passthru (preserving `passthru.checkFragments` when present) so the wrapped drv behaves like a first-class `mkSkill` output everywhere downstream (home-manager activation, installer, reconcile, `mkSkillsEnv`, `norma.catalogs`).
+It takes a pre-built skill (or skills env), copies its contents under a `<prefix>-<oldName>` directory, rewrites `SKILL.md` frontmatter `name:` and the `.agent-skills-nix-managed.json` sentinel `skillName`, and refreshes passthru (preserving `passthru.checkFragments` on single skills and re-keying `passthru.checkFragmentsBySkill` to `<prefix>-<oldName>` on envs) so the wrapped drv behaves like a first-class `mkSkill` output everywhere downstream (home-manager activation, installer, reconcile, `mkSkillsEnv`, `norma.catalogs`).
 A `-` separator is auto-inserted between prefix and old name; chaining wrappers compounds the prefix.
 
 ```nix
@@ -506,17 +506,17 @@ in {
 Because `packages` is preserved, `{ source = authoring; }` splices the *whole* combination into another `mkAggregateSkillsFlake` — prefixes intact — instead of forcing a consumer to re-derive its source list by hand.
 It returns `{ packages; env; }`, all system-parametric (`env.<sys>` is the bundled home-manager env).
 `envName` defaults to `name`; `exclude`, `packagePrefix`, `agent`, and `systems` match `mkAggregateSkillsFlake`'s defaults.
-Pass optional `checkFragments` (a catalog source or `pkgs -> ...` function) to attach `passthru.checkFragments` to `env.<sys>`, or omit it to propagate a single unique member catalog automatically via `mkSkillsEnv`.
+Pass optional `checkFragmentsBySkill` (a `{ <skill-name> = <source | pkgs -> source | null>; }` map) to merge extra catalogs onto `env.<sys>.passthru.checkFragmentsBySkill`, or omit it to collect all member catalogs losslessly via `mkSkillsEnv`.
 
-## Check fragments (`passthru.checkFragments`)
+## Check fragments (`passthru.checkFragments` and `passthru.checkFragmentsBySkill`)
 
-Skill and aggregate derivations expose their check-fragments catalog on `passthru.checkFragments` when provided, matching `norma`'s `flakeModules.default` resolution (`norma.catalogs = [ mySkillPkg ];`).
+Single-skill derivations expose their check-fragments catalog on singular `passthru.checkFragments` (omitted when absent), while multi-skill derivations expose a lossless `{ <skill-name> = <source>; }` map on `passthru.checkFragmentsBySkill` (omitted when empty) and never attach singular `passthru.checkFragments`.
 
 - **`lib.mkSkillFlake`:** accepts `checkFragments` (`null`, a path/derivation/string/path-like attrset, or `pkgs -> ...`) and attaches `passthru.checkFragments` to the packaged skill derivation.
-- **`lib.mkAllSkillsFlake` and `lib.mkSkillRepoFlake`:** accept `checkFragments` as a single source (for `default` / `${name}`) or an attrset mapping discovered skill names plus optional `default`, and expose the normalized map as top-level `checkFragments` (`{ }` when omitted).
-- **`lib.discoverCheckFragments`:** scans a directory such as `./linters` for `<dir>/check-fragments.yaml` (`default`) and `<dir>/<skill>/check-fragments.yaml` (`<skill>`), returning an attrset ready for `checkFragments`.
-- **`lib.mkSkillsEnv` and `lib.mkCombination`:** accept optional `checkFragments` for the bundle; when omitted, propagate `passthru.checkFragments` automatically whenever all members carrying catalogs agree on one unique catalog.
-- **`lib.withNamePrefix`, `lib.withNamePrefixSource`, and `lib.mkAggregateSkillsFlake`:** preserve `passthru.checkFragments` across wrapping and aggregation (and `mkAggregateSkillsFlake` forwards `checkFragments` to its optional local `skillsDir` base).
+- **`lib.mkAllSkillsFlake` and `lib.mkSkillRepoFlake`:** accept `checkFragments` as a per-skill map (rejecting single-catalog values and legacy `default` keys), expose the normalized map as top-level `checkFragments` (`{ }` when omitted), attach singular `passthru.checkFragments` on per-skill derivations, and attach lossless `passthru.checkFragmentsBySkill` on the aggregate package.
+- **`lib.discoverCheckFragments`:** scans a directory such as `./linters` for per-skill `<dir>/<skill>/check-fragments.yaml` files, failing evaluation if a legacy root `<dir>/check-fragments.yaml` or `default/check-fragments.yaml` exists.
+- **`lib.mkSkillsEnv` and `lib.mkCombination`:** collect member `passthru.checkFragments` and nested `passthru.checkFragmentsBySkill` losslessly into `passthru.checkFragmentsBySkill` (failing on conflicting paths for the same skill or unknown extra keys) and accept optional `checkFragmentsBySkill` for additional per-skill entries.
+- **`lib.withNamePrefix`, `lib.withNamePrefixSource`, and `lib.mkAggregateSkillsFlake`:** preserve singular `passthru.checkFragments` on single skills, re-key `passthru.checkFragmentsBySkill` to `<prefix>-<oldName>` when prefix-wrapping an env, and forward `checkFragments` to `mkAggregateSkillsFlake`'s optional local `skillsDir` base.
 
 ## Project-local skills: `.agents/skills.yaml` and `homeManagerModules.skills-catalog`
 

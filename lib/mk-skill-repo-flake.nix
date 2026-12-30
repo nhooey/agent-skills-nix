@@ -16,8 +16,9 @@
 #     non-HM onboarding hint (`lib.devShellSkillsHint`).
 #   - Optional `devFlake` isolation slot for authoring-only inputs (such as
 #     citation synthesis and witness flakes) without polluting root `flake.lock`.
-#   - `checkFragments` output contract (defaulting cleanly to `{}`) propagated
-#     onto packaged skill and aggregate derivations as `passthru.checkFragments`.
+#   - `checkFragments` output contract (defaulting cleanly to `{}`), attaching
+#     singular `passthru.checkFragments` on per-skill derivations and lossless
+#     `passthru.checkFragmentsBySkill` on the aggregate derivation.
 {
   nixpkgs,
   # Consumer's flake `self` (used as default repository root and source
@@ -81,12 +82,13 @@
   # Optional authoring-only dev flake isolation slot (evaluated flake attrset
   # or function `{ nixpkgs, systems, packages, bySkillName }: { ... }`).
   devFlake ? null,
-  # Check-fragments catalog configuration (default `{}`), attached to
-  # packaged skill and aggregate derivations via `passthru.checkFragments`
-  # for direct consumption by `norma.catalogs`. Accepts `null`, `{ }`, a
-  # single catalog source/function (bound as `default` for the aggregate),
-  # or an attrset mapping discovered skill names (and optional `default`) to
-  # catalog sources (e.g. `lib.discoverCheckFragments ./linters`).
+  # Per-skill check-fragments catalog map (default `{}`), attached via
+  # `passthru.checkFragments` on per-skill derivations and merged losslessly
+  # into `passthru.checkFragmentsBySkill` on the aggregate derivation (directly
+  # consumable by `norma.catalogs`). Accepts `null`, `{ }`, or an attrset
+  # mapping discovered skill names to catalog sources (e.g.
+  # `lib.discoverCheckFragments ./linters`). Single-catalog values and legacy
+  # `default` keys fail evaluation.
   checkFragments ? { },
   # Injected by lib/default.nix.
   provenance,
@@ -487,9 +489,9 @@ let
   );
   mergedCheckFragments = lib.filterAttrs (_: v: v != null) (devCheckFragments // repoCheckFragments);
 
-  # Propagate any `devFlake`-supplied checkFragments entries (for `default` or
-  # individual skills not overridden by root `checkFragments`) onto the
-  # exported derivations without creating a cycle when `devFlake` is a
+  # Propagate any `devFlake`-supplied checkFragments entries (for individual
+  # skills not overridden by root `checkFragments`) onto the exported per-skill
+  # and aggregate derivations without creating a cycle when `devFlake` is a
   # function over `base.{packages, bySkillName}`.
   resolvedBaseFor =
     system:
@@ -519,19 +521,12 @@ let
             drv
         ) base.bySkillName.${system};
 
-        repoDefaultCf = checkFragmentsLib.resolveEntry "mkSkillRepoFlake (${aggName})" pkgs (
-          repoCheckFragments.default or null
-        );
-        devDefaultCf = checkFragmentsLib.resolveEntry "mkSkillRepoFlake devFlake (${aggName})" pkgs (
-          devOnlyCheckFragments.default or null
-        );
         aggDrv = mkSkillsEnv {
           inherit pkgs;
           name = aggName;
           skills = map (
             m: updatedBySkillName.${m.name}
           ) base.packages.${system}.default.passthru.flakeSkillsEnv;
-          checkFragments = if repoDefaultCf != null then repoDefaultCf else devDefaultCf;
         };
 
         updatedPackages = lib.mapAttrs (

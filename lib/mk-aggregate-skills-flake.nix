@@ -53,8 +53,9 @@
   # Origin repo of the local `base`, for `namespaceFn`/`renameFn`. Same
   # shape as mkAllSkillsFlake's `source`. Only relevant with `skillsDir`.
   source ? null,
-  # Check-fragments catalog configuration for the optional local `skillsDir`
-  # base, forwarded to `mkAllSkillsFlake`. Only valid with `skillsDir`.
+  # Per-skill check-fragments catalog map for the optional local `skillsDir`
+  # base, forwarded to `mkAllSkillsFlake`. Only valid with `skillsDir`;
+  # single-catalog values and legacy `default` keys fail evaluation.
   checkFragments ? { },
   agent ? "claude-code",
   name ? "agent-skills-all",
