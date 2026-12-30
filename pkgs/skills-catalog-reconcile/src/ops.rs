@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::ErrorKind;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,19 +17,23 @@ use crate::audit::{
     SkillFile, SkillTree, diff_catalogs, format_report, parse_user_preferences_md,
 };
 use crate::{
-    Catalog, CatalogState, DesiredLink, Manifest, Overrides, ReconcilePlan, STATE_FILE_NAME,
-    SkillEntry, ValidationError, cache_key_for, flake_ref_for, is_deduped, local_catalog_matches,
-    merge_overrides, parse_catalog_str, parse_manifest_str, parse_overrides_str, plan_reconcile,
-    resolve_skills, should_refresh_unpinned_cache, validate_catalog,
+    Catalog, CatalogState, DesiredLink, ExistingEntry, InstallMode, MANAGED_DIR_MARKER,
+    ManagedDirMarker, Manifest, Overrides, ReconcilePlan, STATE_FILE_NAME, SkillEntry,
+    ValidationError, cache_key_for, flake_ref_for, is_deduped, local_catalog_matches,
+    merge_overrides, normalized_copied_mode, parse_catalog_str, parse_managed_dir_marker,
+    parse_manifest_str, parse_overrides_str, plan_reconcile_with_mode, resolve_skills,
+    should_refresh_unpinned_cache, validate_catalog,
 };
 
 pub struct ReconcileOptions {
     pub manifest: PathBuf,
     pub catalog: Option<PathBuf>,
+    pub hm_catalog: Option<PathBuf>,
     pub target: PathBuf,
     pub home_skills: Option<PathBuf>,
     pub local_overrides: Option<PathBuf>,
     pub user_overrides: Option<PathBuf>,
+    pub mode: InstallMode,
     pub check: bool,
     pub fetch: bool,
     pub no_fetch: bool,
@@ -37,6 +42,7 @@ pub struct ReconcileOptions {
 
 pub struct UpdateOptions {
     pub manifest: PathBuf,
+    pub hm_catalog: Option<PathBuf>,
     pub target: PathBuf,
     pub home_skills: Option<PathBuf>,
     pub local_overrides: Option<PathBuf>,
@@ -44,6 +50,7 @@ pub struct UpdateOptions {
     pub current: Option<PathBuf>,
     pub candidate: Option<PathBuf>,
     pub rev: Option<String>,
+    pub mode: InstallMode,
     pub apply: bool,
     pub quiet: bool,
 }
@@ -160,7 +167,7 @@ fn refresh_tier2_catalog(manifest: &Manifest) -> Result<ResolvedCatalog> {
 
 /// 3-tier catalog resolution:
 /// - Explicit `--catalog` path (if provided)
-/// - Tier 1: `$XDG_DATA_HOME/agent-skills-catalog` (local HM catalog)
+/// - Tier 1: `--hm-catalog` / `AGENT_SKILLS_HM_CATALOG` or `$XDG_DATA_HOME/agent-skills-catalog`
 /// - Tier 2: `$XDG_CACHE_HOME/agent-skills-catalog/<key>` (shared remote cache)
 /// - Tier 3: `nix build <catalog>[/<rev>]#catalog --out-link <tier2>` (only when `fetch && !no_fetch`)
 pub fn resolve_catalog(
@@ -169,12 +176,25 @@ pub fn resolve_catalog(
     fetch: bool,
     no_fetch: bool,
 ) -> Result<ResolvedCatalog> {
+    resolve_catalog_with_hm(explicit_catalog, None, manifest, fetch, no_fetch)
+}
+
+pub fn resolve_catalog_with_hm(
+    explicit_catalog: Option<&Path>,
+    hm_catalog: Option<&Path>,
+    manifest: &Manifest,
+    fetch: bool,
+    no_fetch: bool,
+) -> Result<ResolvedCatalog> {
     if let Some(path) = explicit_catalog {
         return load_catalog_with_source(path, CatalogSource::Explicit);
     }
 
-    // Tier 1: Local HM catalog
-    let hm_dir = default_hm_catalog_dir()?;
+    // Tier 1: Local HM catalog (explicit store path or XDG data symlink).
+    let hm_dir = match hm_catalog {
+        Some(path) => path.to_path_buf(),
+        None => default_hm_catalog_dir()?,
+    };
     if hm_dir.join("catalog.json").is_file()
         && let Ok(resolved) = load_catalog_with_source(&hm_dir, CatalogSource::Tier1HomeManager)
         && local_catalog_matches(&resolved.catalog, manifest)
@@ -264,13 +284,26 @@ fn inspect_home_skill(home_skills_dir: &Path, entry: &SkillEntry) -> bool {
     )
 }
 
-fn inspect_target_dir(target_dir: &Path) -> Result<(BTreeMap<String, String>, BTreeSet<String>)> {
+fn read_valid_managed_dir_marker(dir: &Path, expected_skill: &str) -> Option<ManagedDirMarker> {
+    let dir_meta = fs::symlink_metadata(dir).ok()?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.is_dir() {
+        return None;
+    }
+    let marker_path = dir.join(MANAGED_DIR_MARKER);
+    let marker_meta = fs::symlink_metadata(&marker_path).ok()?;
+    if marker_meta.file_type().is_symlink() || !marker_meta.is_file() {
+        return None;
+    }
+    let text = fs::read_to_string(&marker_path).ok()?;
+    parse_managed_dir_marker(&text).filter(|marker| marker.skill == expected_skill)
+}
+
+fn inspect_target_dir_entries(target_dir: &Path) -> Result<BTreeMap<String, ExistingEntry>> {
     if !target_dir.is_dir() {
-        return Ok((BTreeMap::new(), BTreeSet::new()));
+        return Ok(BTreeMap::new());
     }
 
-    let mut symlinks = BTreeMap::new();
-    let mut non_symlinks = BTreeSet::new();
+    let mut entries = BTreeMap::new();
 
     for entry in fs::read_dir(target_dir)
         .with_context(|| format!("failed to read target directory {}", target_dir.display()))?
@@ -286,13 +319,50 @@ fn inspect_target_dir(target_dir: &Path) -> Result<(BTreeMap<String, String>, BT
         if file_type.is_symlink() {
             let link_target = fs::read_link(entry.path())
                 .with_context(|| format!("failed to readlink {}", entry.path().display()))?;
-            symlinks.insert(name, link_target.to_string_lossy().into_owned());
+            entries.insert(
+                name,
+                ExistingEntry::Symlink(link_target.to_string_lossy().into_owned()),
+            );
+        } else if file_type.is_dir() {
+            match read_valid_managed_dir_marker(&entry.path(), &name) {
+                Some(marker) => {
+                    entries.insert(name, ExistingEntry::ManagedDir(marker.store_path));
+                }
+                None => {
+                    entries.insert(name, ExistingEntry::Unmanaged);
+                }
+            }
         } else {
-            non_symlinks.insert(name);
+            entries.insert(name, ExistingEntry::Unmanaged);
         }
     }
 
-    Ok((symlinks, non_symlinks))
+    Ok(entries)
+}
+
+fn remove_dir_all_writable(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            return Err(err).with_context(|| format!("failed to inspect {}", path.display()));
+        }
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            return fs::remove_file(path)
+                .with_context(|| format!("failed to remove {}", path.display()));
+        }
+        Ok(_) => {}
+    }
+
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
+    for entry in WalkDir::new(path).follow_links(false).into_iter().flatten() {
+        let is_dir = entry.file_type().is_dir();
+        if !entry.file_type().is_symlink() {
+            let mode = if is_dir { 0o755 } else { 0o644 };
+            let _ = fs::set_permissions(entry.path(), fs::Permissions::from_mode(mode));
+        }
+    }
+    fs::remove_dir_all(path)
+        .with_context(|| format!("failed to remove directory {}", path.display()))
 }
 
 fn atomic_symlink_at(dest: &Path, target: &Path) -> Result<()> {
@@ -313,8 +383,186 @@ fn atomic_symlink_at(dest: &Path, target: &Path) -> Result<()> {
         .with_context(|| format!("failed to replace symlink {}", dest.display()))
 }
 
-fn atomic_symlink(target_dir: &Path, link: &DesiredLink) -> Result<()> {
-    atomic_symlink_at(&target_dir.join(&link.name), Path::new(&link.target))
+struct StagingDirGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl StagingDirGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for StagingDirGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = remove_dir_all_writable(&self.path);
+        }
+    }
+}
+
+fn install_symlink_entry(target_dir: &Path, link: &DesiredLink) -> Result<()> {
+    let dest = target_dir.join(&link.name);
+    match fs::symlink_metadata(&dest) {
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            atomic_symlink_at(&dest, Path::new(&link.target))
+        }
+        Ok(meta) if meta.file_type().is_symlink() => {
+            atomic_symlink_at(&dest, Path::new(&link.target))
+        }
+        Ok(meta) if meta.is_dir() => {
+            if read_valid_managed_dir_marker(&dest, &link.name).is_none() {
+                bail!(
+                    "refusing to replace unmanaged directory at {}",
+                    dest.display()
+                );
+            }
+            let backup = target_dir.join(format!(".{}.old.{}", link.name, std::process::id()));
+            remove_dir_all_writable(&backup)?;
+            fs::rename(&dest, &backup)
+                .with_context(|| format!("failed to stage replacement of {}", dest.display()))?;
+            if let Err(err) = atomic_symlink_at(&dest, Path::new(&link.target)) {
+                let _ = fs::rename(&backup, &dest);
+                return Err(err);
+            }
+            remove_dir_all_writable(&backup)?;
+            Ok(())
+        }
+        Ok(_) => bail!("refusing to overwrite unmanaged file at {}", dest.display()),
+        Err(err) => Err(err).with_context(|| format!("failed to inspect {}", dest.display())),
+    }
+}
+
+fn materialize_skill_dir(target_dir: &Path, link: &DesiredLink) -> Result<()> {
+    let src = Path::new(&link.target);
+    if !src.is_dir() {
+        bail!(
+            "skill '{}' store path is not a directory: {}",
+            link.name,
+            src.display()
+        );
+    }
+
+    let pid = std::process::id();
+    let staging = target_dir.join(format!(".{}.tmp.{pid}", link.name));
+    remove_dir_all_writable(&staging)?;
+    let mut staging_guard = StagingDirGuard::new(staging.clone());
+
+    fs::create_dir_all(&staging)
+        .with_context(|| format!("failed to create staging directory {}", staging.display()))?;
+    fs::set_permissions(&staging, fs::Permissions::from_mode(0o755))
+        .with_context(|| format!("failed to set permissions on {}", staging.display()))?;
+
+    for entry in WalkDir::new(src).follow_links(true) {
+        let entry = entry.with_context(|| format!("failed to walk {}", src.display()))?;
+        let rel = entry
+            .path()
+            .strip_prefix(src)
+            .with_context(|| format!("failed to compute relative path under {}", src.display()))?;
+        if rel.as_os_str().is_empty() || rel == Path::new(MANAGED_DIR_MARKER) {
+            continue;
+        }
+        let dst = staging.join(rel);
+        if entry.file_type().is_dir() {
+            fs::create_dir_all(&dst)
+                .with_context(|| format!("failed to create directory {}", dst.display()))?;
+            fs::set_permissions(&dst, fs::Permissions::from_mode(0o755))
+                .with_context(|| format!("failed to set permissions on {}", dst.display()))?;
+        } else if entry.file_type().is_file() {
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).with_context(|| {
+                    format!("failed to create parent directory {}", parent.display())
+                })?;
+            }
+            fs::copy(entry.path(), &dst).with_context(|| {
+                format!(
+                    "failed to copy {} to {}",
+                    entry.path().display(),
+                    dst.display()
+                )
+            })?;
+            let src_mode = entry
+                .metadata()
+                .with_context(|| format!("failed to stat {}", entry.path().display()))?
+                .permissions()
+                .mode();
+            let mode = normalized_copied_mode(src_mode, false);
+            fs::set_permissions(&dst, fs::Permissions::from_mode(mode))
+                .with_context(|| format!("failed to set permissions on {}", dst.display()))?;
+        }
+    }
+
+    let marker = ManagedDirMarker {
+        version: 1,
+        skill: link.name.clone(),
+        store_path: link.target.clone(),
+    };
+    let marker_bytes = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&marker).context("failed to serialize managed marker")?
+    );
+    let marker_path = staging.join(MANAGED_DIR_MARKER);
+    fs::write(&marker_path, marker_bytes)
+        .with_context(|| format!("failed to write {}", marker_path.display()))?;
+    fs::set_permissions(&marker_path, fs::Permissions::from_mode(0o644))
+        .with_context(|| format!("failed to set permissions on {}", marker_path.display()))?;
+
+    let dest = target_dir.join(&link.name);
+    match fs::symlink_metadata(&dest) {
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            fs::rename(&staging, &dest).with_context(|| {
+                format!("failed to move materialized skill into {}", dest.display())
+            })?;
+            staging_guard.disarm();
+        }
+        Ok(meta) if meta.file_type().is_symlink() => {
+            let old_target = fs::read_link(&dest).ok();
+            fs::remove_file(&dest)
+                .with_context(|| format!("failed to replace symlink {}", dest.display()))?;
+            if let Err(rename_err) = fs::rename(&staging, &dest) {
+                if let Some(prev) = old_target {
+                    let _ = symlink(&prev, &dest);
+                }
+                return Err(rename_err).with_context(|| {
+                    format!("failed to move materialized skill into {}", dest.display())
+                });
+            }
+            staging_guard.disarm();
+        }
+        Ok(meta) if meta.is_dir() => {
+            if read_valid_managed_dir_marker(&dest, &link.name).is_none() {
+                bail!(
+                    "refusing to overwrite unmanaged directory at {}",
+                    dest.display()
+                );
+            }
+            let backup = target_dir.join(format!(".{}.old.{pid}", link.name));
+            remove_dir_all_writable(&backup)?;
+            fs::rename(&dest, &backup)
+                .with_context(|| format!("failed to stage replacement of {}", dest.display()))?;
+            if let Err(rename_err) = fs::rename(&staging, &dest) {
+                let _ = fs::rename(&backup, &dest);
+                return Err(rename_err).with_context(|| {
+                    format!("failed to move materialized skill into {}", dest.display())
+                });
+            }
+            staging_guard.disarm();
+            remove_dir_all_writable(&backup)?;
+        }
+        Ok(_) => {
+            bail!("refusing to overwrite unmanaged file at {}", dest.display());
+        }
+        Err(err) => {
+            return Err(err).with_context(|| format!("failed to inspect {}", dest.display()));
+        }
+    }
+
+    Ok(())
 }
 
 fn write_state_file_if_changed(target_dir: &Path, state: &CatalogState) -> Result<()> {
@@ -338,13 +586,21 @@ fn write_state_file_if_changed(target_dir: &Path, state: &CatalogState) -> Resul
         .with_context(|| format!("failed to replace state file {}", state_path.display()))
 }
 
-fn apply_plan(target_dir: &Path, plan: &ReconcilePlan, quiet: bool) -> Result<()> {
+fn apply_plan(
+    target_dir: &Path,
+    plan: &ReconcilePlan,
+    mode: InstallMode,
+    quiet: bool,
+) -> Result<()> {
     if !plan.create_or_update.is_empty() {
         fs::create_dir_all(target_dir).with_context(|| {
             format!("failed to create target directory {}", target_dir.display())
         })?;
         for link in &plan.create_or_update {
-            atomic_symlink(target_dir, link)?;
+            match mode {
+                InstallMode::Symlink => install_symlink_entry(target_dir, link)?,
+                InstallMode::Copy => materialize_skill_dir(target_dir, link)?,
+            }
         }
     }
 
@@ -354,11 +610,22 @@ fn apply_plan(target_dir: &Path, plan: &ReconcilePlan, quiet: bool) -> Result<()
             .with_context(|| format!("failed to remove stale symlink {}", path.display()))?;
     }
 
+    for name in &plan.remove_managed_dirs {
+        let path = target_dir.join(name);
+        if read_valid_managed_dir_marker(&path, name).is_none() {
+            bail!(
+                "refusing to remove unmanaged directory {}",
+                path.display()
+            );
+        }
+        remove_dir_all_writable(&path)?;
+    }
+
     if !quiet {
         for name in &plan.conflict_non_symlinks {
             eprintln!(
                 "agent-skills-catalog-reconcile: warning: skipping '{name}': \
-                 non-symlink entry already exists at {}",
+                 unmanaged entry already exists at {}",
                 target_dir.join(name).display()
             );
         }
@@ -394,15 +661,15 @@ pub fn run_reconcile_with_catalog(
         .map(|entry| entry.name.clone())
         .collect();
 
-    let (existing_symlinks, existing_non_symlinks) = inspect_target_dir(&opts.target)?;
-    let plan = plan_reconcile(
+    let existing_entries = inspect_target_dir_entries(&opts.target)?;
+    let plan = plan_reconcile_with_mode(
+        opts.mode,
         &resolved,
         &deduped,
         &excluded,
-        &existing_symlinks,
-        &existing_non_symlinks,
+        &existing_entries,
     );
-    apply_plan(&opts.target, &plan, opts.quiet)?;
+    apply_plan(&opts.target, &plan, opts.mode, opts.quiet)?;
 
     let active_skills: Vec<String> = resolved
         .iter()
@@ -424,6 +691,7 @@ pub fn run_reconcile_with_catalog(
                 .clone()
                 .or_else(|| manifest.rev.clone()),
             catalog_store_path: resolved_cat.store_path.clone(),
+            install_mode: Some(opts.mode),
             skills: active_skills,
         };
         write_state_file_if_changed(&opts.target, &state)?;
@@ -442,8 +710,9 @@ pub fn run_reconcile(opts: ReconcileOptions) -> Result<()> {
     let manifest = parse_manifest_str(&manifest_text)?;
 
     let fetch_enabled = opts.fetch && !opts.no_fetch;
-    let resolved_cat = resolve_catalog(
+    let resolved_cat = resolve_catalog_with_hm(
         opts.catalog.as_deref(),
+        opts.hm_catalog.as_deref(),
         &manifest,
         opts.fetch,
         opts.no_fetch,
@@ -607,7 +876,9 @@ fn load_current_catalog_for_update(
     }
 
     // Fallback to Tier 1 or Tier 2 if available
-    if let Ok(resolved) = resolve_catalog(None, manifest, false, true) {
+    if let Ok(resolved) =
+        resolve_catalog_with_hm(None, opts.hm_catalog.as_deref(), manifest, false, true)
+    {
         return Ok(Some(resolved));
     }
     Ok(None)
@@ -675,10 +946,12 @@ pub fn run_update(opts: UpdateOptions) -> Result<String> {
         let reconcile_opts = ReconcileOptions {
             manifest: opts.manifest,
             catalog: None,
+            hm_catalog: opts.hm_catalog,
             target: opts.target,
             home_skills: opts.home_skills,
             local_overrides: opts.local_overrides,
             user_overrides: opts.user_overrides,
+            mode: opts.mode,
             check: false,
             fetch: false,
             no_fetch: true,

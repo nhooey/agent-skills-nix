@@ -34,6 +34,25 @@ in
         `packages.<system>.catalog`) containing `catalog.json` and `skills/<name>/`.
       '';
     };
+
+    installMode = lib.mkOption {
+      type = lib.types.enum [
+        "symlink"
+        "copy"
+      ];
+      default = "symlink";
+      description = ''
+        How `agent-skills-catalog-reconcile` installs repo-local skills under
+        `.agents/skills/`:
+
+          • `"symlink"` (default) — creates symlinks pointing into the Nix store.
+          • `"copy"` — materializes managed workspace-confined directory copies
+            carrying `.agent-skills-catalog-managed.json` so harnesses that
+            confine project skill discovery to active workspace roots (such as
+            Antigravity CLI subagents and long-lived sessions across catalog
+            rebuilds) load project skills without `--add-dir` overrides.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -41,8 +60,16 @@ in
 
     home.packages = [ reconciler ];
 
-    programs.direnv.stdlib = builtins.replaceStrings [ "@reconciler@" ] [ "${reconciler}" ] (
-      builtins.readFile ../../lib/bash/direnv-skills-catalog.sh
-    );
+    programs.direnv.stdlib =
+      builtins.replaceStrings
+        [
+          "@reconciler@"
+          "@installMode@"
+        ]
+        [
+          "${reconciler}"
+          cfg.installMode
+        ]
+        (builtins.readFile ../../lib/bash/direnv-skills-catalog.sh);
   };
 }

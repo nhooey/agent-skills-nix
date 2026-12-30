@@ -911,3 +911,584 @@ fn pinned_tier2_cache_and_no_fetch_never_refresh_and_auto_fetch_env_works() {
     );
     assert_eq!(fs::read_to_string(&log_file).unwrap().lines().count(), 1);
 }
+
+#[test]
+fn copy_mode_materializes_writable_dirs_preserves_exec_and_is_idempotent() {
+    let fx = Fixture::new();
+
+    // Add a nested executable script and tighten source permissions like a Nix store path.
+    let alpha_store = fx.store_root.join("alpha-skill");
+    let scripts_dir = alpha_store.join("scripts");
+    fs::create_dir_all(&scripts_dir).unwrap();
+    let script_path = scripts_dir.join("check.sh");
+    fs::write(&script_path, "#!/bin/sh\necho ok\n").unwrap();
+    fs::set_permissions(&script_path, fs::Permissions::from_mode(0o555)).unwrap();
+    fs::set_permissions(
+        alpha_store.join("SKILL.md"),
+        fs::Permissions::from_mode(0o444),
+    )
+    .unwrap();
+    fs::set_permissions(&scripts_dir, fs::Permissions::from_mode(0o555)).unwrap();
+    fs::set_permissions(&alpha_store, fs::Permissions::from_mode(0o555)).unwrap();
+
+    fx.write_manifest("family: applications\n");
+
+    let out = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&fx.catalog_dir)
+        .arg("--mode")
+        .arg("copy")
+        .output()
+        .expect("run copy mode reconcile");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let alpha_dst = fx.target("alpha-skill");
+    assert!(!Fixture::is_symlink(&alpha_dst), "copy mode must create real dir");
+    assert!(alpha_dst.is_dir());
+    let skill_md = alpha_dst.join("SKILL.md");
+    assert!(!Fixture::is_symlink(&skill_md));
+    assert_eq!(
+        fs::read_to_string(&skill_md).unwrap(),
+        "---\nname: alpha-skill\n---\nAlpha body\n"
+    );
+    assert_eq!(
+        fs::metadata(&skill_md).unwrap().permissions().mode() & 0o777,
+        0o644,
+        "regular files must be normalized to owner-writable 0644"
+    );
+    let copied_script = alpha_dst.join("scripts/check.sh");
+    assert_eq!(
+        fs::metadata(&copied_script).unwrap().permissions().mode() & 0o777,
+        0o755,
+        "executable scripts must preserve execute bits while becoming owner-writable"
+    );
+
+    // Managed marker records exact store path.
+    let marker_text =
+        fs::read_to_string(alpha_dst.join(".agent-skills-catalog-managed.json")).unwrap();
+    let marker: serde_json::Value = serde_json::from_str(&marker_text).unwrap();
+    assert_eq!(marker["version"], 1);
+    assert_eq!(marker["skill"], "alpha-skill");
+    assert_eq!(marker["store_path"], alpha_store.to_str().unwrap());
+
+    // State file records install_mode = "copy".
+    let state_text = fs::read_to_string(fx.target(".agent-skills-catalog-state.json")).unwrap();
+    let state: serde_json::Value = serde_json::from_str(&state_text).unwrap();
+    assert_eq!(state["install_mode"], "copy");
+
+    // Re-running with unchanged storePath is an O(1) no-op (sentinel mtime untouched).
+    let marker_path = alpha_dst.join(".agent-skills-catalog-managed.json");
+    let before_mtime = fs::metadata(&marker_path).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let rerun = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&fx.catalog_dir)
+        .arg("--mode")
+        .arg("copy")
+        .output()
+        .expect("re-run copy mode reconcile");
+    assert!(rerun.status.success());
+    let after_mtime = fs::metadata(&marker_path).unwrap().modified().unwrap();
+    assert_eq!(
+        before_mtime, after_mtime,
+        "unchanged managed directory should not be recopied"
+    );
+
+    // Restore source store permissions so TempDir cleanup always succeeds.
+    fs::set_permissions(&alpha_store, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&scripts_dir, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&script_path, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(
+        alpha_store.join("SKILL.md"),
+        fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+}
+
+#[test]
+fn copy_mode_upgrades_symlinks_updates_sweeps_protects_unmanaged_and_downgrades() {
+    let fx = Fixture::new();
+    let (store_v2, cat_v2) = build_v2_catalog(&fx);
+
+    // Unmanaged local directory and preferences file must never be touched.
+    let unmanaged_dir = fx.target("gamma-skill");
+    fs::create_dir_all(&unmanaged_dir).unwrap();
+    fs::write(unmanaged_dir.join("SKILL.md"), "local hand-written skill\n").unwrap();
+    let prefs = fx.target("alpha-skill.preferences.md");
+    fs::write(&prefs, "- Pref: keep\n").unwrap();
+
+    // 1. Start in symlink mode (legacy state).
+    fx.write_manifest("family: applications\nextra:\n  - gamma-skill\n");
+    let sym_out = fx.run_reconcile();
+    assert!(sym_out.status.success());
+    assert!(Fixture::is_symlink(&fx.target("alpha-skill")));
+    assert!(Fixture::is_symlink(&fx.target("beta-skill")));
+
+    // 2. Upgrade to copy mode via env var AGENT_SKILLS_INSTALL_MODE=copy.
+    let copy_out = fx
+        .reconcile_cmd()
+        .env("AGENT_SKILLS_INSTALL_MODE", "copy")
+        .arg("--catalog")
+        .arg(&fx.catalog_dir)
+        .output()
+        .expect("upgrade symlink -> copy");
+    assert!(
+        copy_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&copy_out.stderr)
+    );
+    assert!(!Fixture::is_symlink(&fx.target("alpha-skill")));
+    assert!(fx.target("alpha-skill").is_dir());
+    assert!(!Fixture::is_symlink(&fx.target("beta-skill")));
+    assert!(fx.target("beta-skill").is_dir());
+    assert_eq!(
+        fs::read_to_string(unmanaged_dir.join("SKILL.md")).unwrap(),
+        "local hand-written skill\n"
+    );
+    assert_eq!(fs::read_to_string(&prefs).unwrap(), "- Pref: keep\n");
+
+    // 3. Switch to cat_v2 + drop beta-skill: alpha updates atomically, delta copies, beta is swept,
+    //    and unmanaged local gamma-skill stays untouched even though it is not in cat_v2.
+    fx.write_manifest("extra:\n  - alpha-skill\n  - delta-skill\n");
+    let v2_out = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&cat_v2)
+        .arg("--mode")
+        .arg("copy")
+        .output()
+        .expect("update and sweep in copy mode");
+    assert!(
+        v2_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&v2_out.stderr)
+    );
+    let alpha_marker: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(fx.target("alpha-skill/.agent-skills-catalog-managed.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        alpha_marker["store_path"],
+        store_v2.join("alpha-skill").to_str().unwrap()
+    );
+    assert!(fx.target("delta-skill/SKILL.md").is_file());
+    assert!(!fx.target("beta-skill").exists());
+    assert_eq!(
+        fs::read_to_string(unmanaged_dir.join("SKILL.md")).unwrap(),
+        "local hand-written skill\n"
+    );
+    assert_eq!(fs::read_to_string(&prefs).unwrap(), "- Pref: keep\n");
+
+    // 4. Downgrade back to symlink mode cleanly replaces managed dirs with symlinks.
+    let down_out = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&cat_v2)
+        .arg("--mode")
+        .arg("symlink")
+        .output()
+        .expect("downgrade copy -> symlink");
+    assert!(
+        down_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&down_out.stderr)
+    );
+    assert!(Fixture::is_symlink(&fx.target("alpha-skill")));
+    assert_eq!(
+        fs::read_link(fx.target("alpha-skill")).unwrap(),
+        store_v2.join("alpha-skill")
+    );
+    assert!(Fixture::is_symlink(&fx.target("delta-skill")));
+    assert_eq!(
+        fs::read_to_string(unmanaged_dir.join("SKILL.md")).unwrap(),
+        "local hand-written skill\n"
+    );
+}
+
+#[test]
+fn hm_catalog_override_honors_manifest_matching_and_works_in_linked_worktree() {
+    let fx = Fixture::new();
+    let main_repo = fx._tmp.path().join("wt-copy-main");
+    let worktree_dir = fx._tmp.path().join("wt-copy-linked");
+
+    fs::create_dir_all(main_repo.join(".agents")).unwrap();
+    fs::write(main_repo.join(".agents/skills.yaml"), "family: applications\n").unwrap();
+
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(&main_repo)
+            .args(args)
+            .status()
+            .expect("run git");
+        assert!(status.success(), "git {args:?} failed");
+    };
+
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "user.name", "Test User"]);
+    git(&["add", ".agents/skills.yaml"]);
+    git(&["commit", "-q", "-m", "initial"]);
+    git(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "copy-wt",
+        worktree_dir.to_str().unwrap(),
+    ]);
+
+    // XDG_DATA_HOME has no catalog; --hm-catalog supplies Tier-1 directly (sandbox-safe store path).
+    let out = fx
+        .cmd()
+        .current_dir(&worktree_dir)
+        .arg("--no-fetch")
+        .arg("--mode")
+        .arg("copy")
+        .arg("--hm-catalog")
+        .arg(&fx.catalog_dir)
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("reconcile worktree via --hm-catalog");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!Fixture::is_symlink(&worktree_dir.join(".agents/skills/alpha-skill")));
+    assert!(worktree_dir.join(".agents/skills/alpha-skill/SKILL.md").is_file());
+    assert!(!Fixture::is_symlink(&worktree_dir.join(".agents/skills/beta-skill")));
+    assert!(worktree_dir.join(".agents/skills/beta-skill/SKILL.md").is_file());
+    assert!(!main_repo.join(".agents/skills").exists());
+
+    // Unlike --catalog, --hm-catalog still respects manifest rev mismatch and falls back cleanly.
+    fs::write(
+        worktree_dir.join(".agents/skills.yaml"),
+        "rev: deadbeef\nfamily: applications\n",
+    )
+    .unwrap();
+    let mismatch = fx
+        .cmd()
+        .current_dir(&worktree_dir)
+        .arg("--no-fetch")
+        .arg("--mode")
+        .arg("copy")
+        .arg("--hm-catalog")
+        .arg(&fx.catalog_dir)
+        .arg("--home-skills")
+        .arg(&fx.home_skills)
+        .output()
+        .expect("reconcile mismatched rev via --hm-catalog");
+    assert!(
+        !mismatch.status.success(),
+        "mismatched rev must not silently accept --hm-catalog"
+    );
+}
+
+#[test]
+fn copy_mode_treats_invalid_and_symlinked_managed_markers_as_unmanaged() {
+    let fx = Fixture::new();
+    let external_marker = fx._tmp.path().join("external-marker.json");
+    fs::write(
+        &external_marker,
+        serde_json::json!({
+            "version": 1,
+            "skill": "rust-hygiene-functional-style",
+            "store_path": fx.store_root.join("rust-hygiene-functional-style"),
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // Seed four local directories with invalid managed markers:
+    // 1. corrupt JSON
+    // 2. unsupported version
+    // 3. mismatched skill name
+    // 4. marker file is a symlink rather than a real regular file
+    let cases = [
+        ("alpha-skill", "{not valid json", false),
+        (
+            "beta-skill",
+            r#"{"version":2,"skill":"beta-skill","store_path":"/nix/store/old"}"#,
+            false,
+        ),
+        (
+            "gamma-skill",
+            r#"{"version":1,"skill":"other-skill","store_path":"/nix/store/old"}"#,
+            false,
+        ),
+        ("rust-hygiene-functional-style", "", true),
+    ];
+
+    for (name, marker_contents, symlink_marker) in cases {
+        let dir = fx.target(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), format!("local {name}\n")).unwrap();
+        let marker_path = dir.join(".agent-skills-catalog-managed.json");
+        if symlink_marker {
+            symlink(&external_marker, &marker_path).unwrap();
+        } else {
+            fs::write(&marker_path, marker_contents).unwrap();
+        }
+    }
+
+    // Reconcile requesting all four: none may be overwritten, and all four emit collision warnings.
+    fx.write_manifest(
+        "family:\n  - applications\n  - nix\nextra:\n  - rust-hygiene-functional-style\n",
+    );
+    let out = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&fx.catalog_dir)
+        .arg("--mode")
+        .arg("copy")
+        .output()
+        .expect("reconcile against invalid markers");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    for (name, _, _) in cases {
+        assert!(
+            stderr.contains(&format!("warning: skipping '{name}'")),
+            "expected collision warning for {name}, got: {stderr}"
+        );
+        assert_eq!(
+            fs::read_to_string(fx.target(name).join("SKILL.md")).unwrap(),
+            format!("local {name}\n"),
+            "{name} must not be overwritten"
+        );
+    }
+
+    // Sweep with empty manifest: none of the four unmanaged directories may be deleted.
+    fx.write_manifest("");
+    let sweep = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&fx.catalog_dir)
+        .arg("--mode")
+        .arg("copy")
+        .output()
+        .expect("sweep against invalid markers");
+    assert!(
+        sweep.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&sweep.stderr)
+    );
+    for (name, _, _) in cases {
+        assert_eq!(
+            fs::read_to_string(fx.target(name).join("SKILL.md")).unwrap(),
+            format!("local {name}\n"),
+            "{name} must not be deleted on sweep"
+        );
+    }
+}
+
+#[test]
+fn copy_mode_dereferences_internal_symlinks_with_normalized_permissions() {
+    let fx = Fixture::new();
+
+    // External shared assets linked into alpha-skill's store tree.
+    let shared_dir = fx._tmp.path().join("shared-assets");
+    let shared_nested = shared_dir.join("nested-dir");
+    fs::create_dir_all(&shared_nested).unwrap();
+
+    let ext_doc = shared_dir.join("guide.md");
+    fs::write(&ext_doc, "# Shared Guide\n").unwrap();
+    fs::set_permissions(&ext_doc, fs::Permissions::from_mode(0o444)).unwrap();
+
+    let ext_script = shared_dir.join("run.sh");
+    fs::write(&ext_script, "#!/bin/sh\necho hi\n").unwrap();
+    fs::set_permissions(&ext_script, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let nested_doc = shared_nested.join("detail.md");
+    fs::write(&nested_doc, "Nested detail\n").unwrap();
+    fs::set_permissions(&nested_doc, fs::Permissions::from_mode(0o444)).unwrap();
+    fs::set_permissions(&shared_nested, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let alpha_store = fx.store_root.join("alpha-skill");
+    fs::create_dir_all(alpha_store.join("references")).unwrap();
+    fs::create_dir_all(alpha_store.join("scripts")).unwrap();
+    symlink(&ext_doc, alpha_store.join("references/guide.md")).unwrap();
+    symlink(&ext_script, alpha_store.join("scripts/run.sh")).unwrap();
+    symlink(&shared_nested, alpha_store.join("linked-dir")).unwrap();
+
+    fx.write_manifest("extra:\n  - alpha-skill\n");
+    let out = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&fx.catalog_dir)
+        .arg("--mode")
+        .arg("copy")
+        .output()
+        .expect("reconcile skill with internal symlinks");
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let copied_doc = fx.target("alpha-skill").join("references/guide.md");
+    let copied_script = fx.target("alpha-skill").join("scripts/run.sh");
+    let copied_dir = fx.target("alpha-skill").join("linked-dir");
+    let copied_nested = copied_dir.join("detail.md");
+
+    assert!(!Fixture::is_symlink(&copied_doc));
+    assert_eq!(fs::read_to_string(&copied_doc).unwrap(), "# Shared Guide\n");
+    assert_eq!(
+        fs::metadata(&copied_doc).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+
+    assert!(!Fixture::is_symlink(&copied_script));
+    assert_eq!(
+        fs::read_to_string(&copied_script).unwrap(),
+        "#!/bin/sh\necho hi\n"
+    );
+    assert_eq!(
+        fs::metadata(&copied_script).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+
+    assert!(!Fixture::is_symlink(&copied_dir));
+    assert!(copied_dir.is_dir());
+    assert_eq!(
+        fs::metadata(&copied_dir).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+    assert!(!Fixture::is_symlink(&copied_nested));
+    assert_eq!(
+        fs::read_to_string(&copied_nested).unwrap(),
+        "Nested detail\n"
+    );
+    assert_eq!(
+        fs::metadata(&copied_nested).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+
+    // Restore permissions so TempDir cleanup succeeds cleanly.
+    fs::set_permissions(&shared_nested, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&nested_doc, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::set_permissions(&ext_doc, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::set_permissions(&ext_script, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn copy_mode_broken_symlink_and_cycle_fail_cleanly_and_preserve_prior_dir() {
+    let fx = Fixture::new();
+
+    // 1. Materialize a valid v1 alpha-skill first.
+    fx.write_manifest("extra:\n  - alpha-skill\n");
+    let v1_out = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&fx.catalog_dir)
+        .arg("--mode")
+        .arg("copy")
+        .output()
+        .expect("initial v1 copy");
+    assert!(v1_out.status.success());
+
+    let assert_no_tmp_and_v1_preserved = |context: &str| {
+        let entries: Vec<String> = fs::read_dir(fx.repo_dir.join(".agents/skills"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !entries.iter().any(|n| n.contains(".tmp.")),
+            "{context}: leftover staging dir found in {entries:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(fx.target("alpha-skill/SKILL.md")).unwrap(),
+            "---\nname: alpha-skill\n---\nAlpha body\n",
+            "{context}: prior materialized skill must be preserved"
+        );
+    };
+
+    // 2. Broken symlink inside v2 store dir must fail cleanly without leaking staging dir.
+    let broken_store = fx._tmp.path().join("store-broken/alpha-skill");
+    let broken_cat = fx._tmp.path().join("cat-broken");
+    fs::create_dir_all(&broken_store).unwrap();
+    fs::create_dir_all(broken_cat.join("skills")).unwrap();
+    fs::write(broken_store.join("SKILL.md"), "v2 broken\n").unwrap();
+    symlink(
+        fx._tmp.path().join("does-not-exist"),
+        broken_store.join("dangling.md"),
+    )
+    .unwrap();
+    symlink(&broken_store, broken_cat.join("skills/alpha-skill")).unwrap();
+    fs::write(
+        broken_cat.join("catalog.json"),
+        serde_json::json!({
+            "version": 1,
+            "skills": {
+                "alpha-skill": { "path": "skills/alpha-skill", "storePath": broken_store }
+            },
+            "families": {}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let broken_out = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&broken_cat)
+        .arg("--mode")
+        .arg("copy")
+        .output()
+        .expect("reconcile broken symlink store");
+    assert!(!broken_out.status.success(), "broken symlink must fail");
+    let broken_stderr = String::from_utf8_lossy(&broken_out.stderr);
+    assert!(
+        !broken_stderr.contains("panicked"),
+        "must not panic: {broken_stderr}"
+    );
+    assert_no_tmp_and_v1_preserved("broken symlink");
+
+    // 3. Symlink cycle inside v2 store dir must fail cleanly without leaking staging dir.
+    let cycle_store = fx._tmp.path().join("store-cycle/alpha-skill");
+    let cycle_cat = fx._tmp.path().join("cat-cycle");
+    fs::create_dir_all(cycle_store.join("sub")).unwrap();
+    fs::create_dir_all(cycle_cat.join("skills")).unwrap();
+    fs::write(cycle_store.join("SKILL.md"), "v2 cycle\n").unwrap();
+    symlink(&cycle_store, cycle_store.join("sub/loop")).unwrap();
+    symlink(&cycle_store, cycle_cat.join("skills/alpha-skill")).unwrap();
+    fs::write(
+        cycle_cat.join("catalog.json"),
+        serde_json::json!({
+            "version": 1,
+            "skills": {
+                "alpha-skill": { "path": "skills/alpha-skill", "storePath": cycle_store }
+            },
+            "families": {}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let cycle_out = fx
+        .reconcile_cmd()
+        .arg("--catalog")
+        .arg(&cycle_cat)
+        .arg("--mode")
+        .arg("copy")
+        .output()
+        .expect("reconcile symlink cycle store");
+    assert!(!cycle_out.status.success(), "symlink cycle must fail");
+    let cycle_stderr = String::from_utf8_lossy(&cycle_out.stderr);
+    assert!(
+        !cycle_stderr.contains("panicked"),
+        "must not panic: {cycle_stderr}"
+    );
+    assert_no_tmp_and_v1_preserved("symlink cycle");
+}

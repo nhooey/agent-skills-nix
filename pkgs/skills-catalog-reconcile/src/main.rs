@@ -8,7 +8,10 @@ use clap::{Parser, Subcommand};
 use agent_skills_catalog_reconcile::ops::{
     ReconcileOptions, UpdateOptions, run_diff, run_reconcile, run_update, verify_catalog,
 };
-use agent_skills_catalog_reconcile::{AUTO_FETCH_ENV_VAR, effective_fetch_enabled};
+use agent_skills_catalog_reconcile::{
+    AUTO_FETCH_ENV_VAR, HM_CATALOG_ENV_VAR, INSTALL_MODE_ENV_VAR, InstallMode,
+    effective_fetch_enabled, effective_hm_catalog, effective_install_mode,
+};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -27,9 +30,18 @@ struct Cli {
     #[arg(long)]
     catalog: Option<PathBuf>,
 
-    /// Target directory for repo-local skill symlinks.
+    /// Override Tier-1 local Home Manager catalog directory (still honors manifest URL/rev matching;
+    /// falls back to AGENT_SKILLS_HM_CATALOG and $XDG_DATA_HOME/agent-skills-catalog).
+    #[arg(long)]
+    hm_catalog: Option<PathBuf>,
+
+    /// Target directory for repo-local skill entries.
     #[arg(long, default_value = ".agents/skills")]
     target: PathBuf,
+
+    /// Install mode for reconciled skills (overrides AGENT_SKILLS_INSTALL_MODE; default: symlink).
+    #[arg(long, value_enum)]
+    mode: Option<InstallMode>,
 
     /// User-level skills directory used for single-level deduplication.
     #[arg(long)]
@@ -93,9 +105,17 @@ enum Commands {
         #[arg(long, default_value = ".agents/skills.yaml")]
         manifest: PathBuf,
 
-        /// Target directory for repo-local skill symlinks.
+        /// Target directory for repo-local skill entries.
         #[arg(long, default_value = ".agents/skills")]
         target: PathBuf,
+
+        /// Override Tier-1 local Home Manager catalog directory.
+        #[arg(long)]
+        hm_catalog: Option<PathBuf>,
+
+        /// Install mode for reconciled skills (overrides AGENT_SKILLS_INSTALL_MODE; default: symlink).
+        #[arg(long, value_enum)]
+        mode: Option<InstallMode>,
 
         /// User-level skills directory used for single-level deduplication.
         #[arg(long)]
@@ -129,6 +149,9 @@ enum Commands {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    let env_install_mode = std::env::var(INSTALL_MODE_ENV_VAR).ok();
+    let env_hm_catalog = std::env::var(HM_CATALOG_ENV_VAR).ok();
+
     let result = match cli.command {
         Some(Commands::VerifyCatalog { path }) => verify_catalog(&path),
         Some(Commands::Diff { old, new, target }) => {
@@ -139,6 +162,8 @@ fn main() -> ExitCode {
             apply,
             manifest,
             target,
+            hm_catalog,
+            mode,
             home_skills,
             local_overrides,
             user_overrides,
@@ -146,34 +171,52 @@ fn main() -> ExitCode {
             candidate,
             rev,
             quiet,
-        }) => run_update(UpdateOptions {
-            manifest,
-            target,
-            home_skills,
-            local_overrides,
-            user_overrides,
-            current,
-            candidate,
-            rev,
-            apply,
-            quiet,
-        })
-        .map(|out| print!("{out}")),
+        }) => effective_install_mode(mode, env_install_mode.as_deref())
+            .map_err(anyhow::Error::from)
+            .and_then(|resolved_mode| {
+                let resolved_hm =
+                    effective_hm_catalog(hm_catalog.as_deref(), env_hm_catalog.as_deref());
+                run_update(UpdateOptions {
+                    manifest,
+                    hm_catalog: resolved_hm,
+                    target,
+                    home_skills,
+                    local_overrides,
+                    user_overrides,
+                    current,
+                    candidate,
+                    rev,
+                    mode: resolved_mode,
+                    apply,
+                    quiet,
+                })
+            })
+            .map(|out| print!("{out}")),
         None => {
             let env_auto_fetch = std::env::var(AUTO_FETCH_ENV_VAR).ok();
             let fetch = effective_fetch_enabled(cli.fetch, cli.no_fetch, env_auto_fetch.as_deref());
-            run_reconcile(ReconcileOptions {
-                manifest: cli.manifest,
-                catalog: cli.catalog,
-                target: cli.target,
-                home_skills: cli.home_skills,
-                local_overrides: cli.local_overrides,
-                user_overrides: cli.user_overrides,
-                check: cli.check,
-                fetch,
-                no_fetch: cli.no_fetch,
-                quiet: cli.quiet,
-            })
+            effective_install_mode(cli.mode, env_install_mode.as_deref())
+                .map_err(anyhow::Error::from)
+                .and_then(|resolved_mode| {
+                    let resolved_hm = effective_hm_catalog(
+                        cli.hm_catalog.as_deref(),
+                        env_hm_catalog.as_deref(),
+                    );
+                    run_reconcile(ReconcileOptions {
+                        manifest: cli.manifest,
+                        catalog: cli.catalog,
+                        hm_catalog: resolved_hm,
+                        target: cli.target,
+                        home_skills: cli.home_skills,
+                        local_overrides: cli.local_overrides,
+                        user_overrides: cli.user_overrides,
+                        mode: resolved_mode,
+                        check: cli.check,
+                        fetch,
+                        no_fetch: cli.no_fetch,
+                        quiet: cli.quiet,
+                    })
+                })
         }
     };
 
