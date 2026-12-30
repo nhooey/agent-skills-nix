@@ -523,6 +523,7 @@ Single-skill derivations expose their check-fragments catalog on singular `passt
 Repositories declare their project-local skills in `.agents/skills.yaml` rather than maintaining a per-repo `skills-devshell/` sub-flake.
 The manifest format is defined by the versioned JSON Schema 2020-12 file [`schemas/skills.v1.schema.json`](schemas/skills.v1.schema.json) (exported as `lib.schemas.skillsManifest`), and downstream flakes can validate their manifest offline in `nix flake check` with `lib.mkSkillsManifestCheck`.
 At shell entry, `homeManagerModules.skills-catalog` wires a zero-Nix-eval direnv hook (`agent-skills-catalog-reconcile`) that reconciles `.agents/skills/` directly from the pre-built skill catalog in `${XDG_DATA_HOME:-$HOME/.local/share}/agent-skills-catalog`.
+Set `programs.agent-skills-nix.catalog.installMode = "copy"` (or pass `--mode copy` / `AGENT_SKILLS_INSTALL_MODE=copy`) to materialize managed workspace-confined directory copies tagged with `.agent-skills-catalog-managed.json` for harnesses that reject symlinks escaping the active workspace root, and pass `--hm-catalog <path>` (or `AGENT_SKILLS_HM_CATALOG`) when invoking the reconciler from sandboxed hooks such as a global `post-checkout` hook.
 Contributors without the Home Manager catalog installed can run `nix run github:nhooey/agent-skills-nix#reconcile` to fetch the catalog and reconcile `.agents/skills/`.
 
 ## Skill checks

@@ -1730,6 +1730,33 @@ in
       msg = "home-manager-skills-catalog-enabled: enabled module must install catalog, package reconciler, and wire direnv stdlib";
     };
 
+  home-manager-skills-catalog-copy-mode =
+    let
+      eval = nixpkgs.lib.evalModules {
+        specialArgs.lib = mockHomeManagerLib;
+        modules = [
+          mockHomeManager
+          self.homeManagerModules.skills-catalog
+          {
+            _module.args.pkgs = pkgs;
+            programs.agent-skills-nix.catalog = {
+              enable = true;
+              catalog = mockSkillsCatalog;
+              installMode = "copy";
+            };
+          }
+        ];
+      };
+      stdlib = eval.config.programs.direnv.stdlib;
+    in
+    mkEvalCheck {
+      name = "home-manager-skills-catalog-copy-mode";
+      cond =
+        lib.hasInfix "AGENT_SKILLS_INSTALL_MODE:-copy" stdlib
+        && lib.hasInfix ''--mode "$install_mode"'' stdlib;
+      msg = "home-manager-skills-catalog-copy-mode: installMode = \"copy\" must configure direnv stdlib to invoke reconciler with copy mode";
+    };
+
   # Builds the Rust reconciler and runs its unit + integration test suite.
   skills-catalog-reconcile = self.packages.${system}.skills-catalog-reconcile;
 
@@ -1765,6 +1792,43 @@ in
       }
       ''
         bash ${./unit/skills-catalog-direnv-stdlib.sh}
+        touch "$out"
+      '';
+
+  # Verifies `installMode = "copy"` materializes managed workspace-confined
+  # directories through the evaluated Home Manager direnv stdlib hook.
+  skills-catalog-direnv-copy-mode =
+    let
+      eval = nixpkgs.lib.evalModules {
+        specialArgs.lib = mockHomeManagerLib;
+        modules = [
+          mockHomeManager
+          self.homeManagerModules.skills-catalog
+          {
+            _module.args.pkgs = pkgs;
+            programs.agent-skills-nix.catalog = {
+              enable = true;
+              catalog = mockSkillsCatalog;
+              installMode = "copy";
+            };
+          }
+        ];
+      };
+      direnvStdlibFile = pkgs.writeText "direnv-stdlib-skills-catalog-copy.sh" eval.config.programs.direnv.stdlib;
+    in
+    pkgs.runCommand "skills-catalog-direnv-copy-mode-check"
+      {
+        nativeBuildInputs = [
+          pkgs.coreutils
+          pkgs.jq
+        ];
+        DIRENV_STDLIB_FILE = "${direnvStdlibFile}";
+        MOCK_CATALOG = "${mockSkillsCatalog}";
+        MANIFEST_FILE = "${./fixtures/skills-catalog/skills.yaml}";
+        EXPECTED_ALPHA_TARGET = mockSkillsCatalogAlphaPath;
+      }
+      ''
+        bash ${./unit/skills-catalog-direnv-copy-mode.sh}
         touch "$out"
       '';
 

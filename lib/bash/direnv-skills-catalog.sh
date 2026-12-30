@@ -3,9 +3,10 @@
 # Set AGENT_SKILLS_AUTO_FETCH=1 to opt into Tier 3 remote fetching.
 # Always returns 0 after warning on catalog misses so `use_flake` completes.
 use_skills() {
-  local catalog_dir="${XDG_DATA_HOME:-$HOME/.local/share}/agent-skills-catalog"
+  local catalog_dir="${AGENT_SKILLS_HM_CATALOG:-${XDG_DATA_HOME:-$HOME/.local/share}/agent-skills-catalog}"
   local manifest=".agents/skills.yaml"
   local fetch_flag="--no-fetch"
+  local install_mode="${AGENT_SKILLS_INSTALL_MODE:-@installMode@}"
   if [[ "${AGENT_SKILLS_AUTO_FETCH:-0}" == "1" ]]; then
     fetch_flag="--fetch"
   fi
@@ -18,6 +19,7 @@ use_skills() {
   fi
   if ! "@reconciler@/bin/agent-skills-catalog-reconcile" \
     "$fetch_flag" \
+    --mode "$install_mode" \
     --manifest "$manifest" \
     --target ".agents/skills" \
     --home-skills "$HOME/.agents/skills"; then
