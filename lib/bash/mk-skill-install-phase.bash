@@ -60,7 +60,6 @@ done
 # the same source hashes the same against any nixpkgs. The script
 # inputs' names count; their store paths don't.
 SENTINEL_FILE=@sentinelFile@
-LEGACY_SENTINEL_FILE=@legacySentinelFile@
 # shellcheck source=/dev/null # a store path
 source @contentHashBash@
 content_hash=$(skill_content_hash "$skill_dir")

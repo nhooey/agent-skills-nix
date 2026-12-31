@@ -34,21 +34,15 @@
 #                        gcroots_dir, project_suffix
 #   project_link       — project-root-relative link path, or empty
 #   upstream_url       — this lineage's managedBy URL, or empty
-#   former_upstream_urls[] — former lineage URLs accepted by is_ours_live
 #   ownership.bash sourced (is_ours_live, is_ours_broken)
 
 PROJECT_LOCK_FILE="$LOCK_FILE"
-# Legacy lock filename recognized during migration and exclude sync.
-LEGACY_PROJECT_LOCK_FILE="$LEGACY_LOCK_FILE"
 # The in-checkout config override `agent-skills-nix sync-project` reads
 # (see config.bash); never committed, so it is excluded with the rest.
 PROJECT_LOCAL_CONFIG="$LOCAL_CONFIG_RELPATH"
-# Every version finds the block by these exact legacy lines, so their
-# wording stays unchanged: a version that didn't recognize them would add
-# a second block and leave the first one's stale lines in force.
-EXCLUDE_BEGIN="# agent-skill-flake: begin (rewritten by install and reconcile)"
-# Legacy exclude block end marker; paired with EXCLUDE_BEGIN above.
-EXCLUDE_END="# agent-skill-flake: end"
+# Marked block boundaries in `<git-common-dir>/info/exclude`.
+EXCLUDE_BEGIN="# $TOOL_NAME: begin (rewritten by install and reconcile)"
+EXCLUDE_END="# $TOOL_NAME: end"
 
 # Help-text paragraph for the verbs that write the layout. Prints to stdout.
 print_project_layout_usage() {
@@ -84,8 +78,7 @@ project_link_entry_is_ours() {
   local dir=$1 entry=$2 name lock installed_by
   name=$(basename "$entry")
   lock="$dir/$PROJECT_LOCK_FILE"
-  [ -f "$lock" ] || lock="$dir/$LEGACY_PROJECT_LOCK_FILE"
-  if [ "$name" = "$PROJECT_LOCK_FILE" ] || [ "$name" = "$LEGACY_PROJECT_LOCK_FILE" ]; then
+  if [ "$name" = "$PROJECT_LOCK_FILE" ]; then
     [ -f "$entry" ] && [ ! -L "$entry" ]
     return
   fi
@@ -131,7 +124,7 @@ migrate_project_link_dir() {
   else
     for entry in "${entries[@]}"; do
       name=$(basename "$entry")
-      if [ "$name" = "$PROJECT_LOCK_FILE" ] || [ "$name" = "$LEGACY_PROJECT_LOCK_FILE" ]; then
+      if [ "$name" = "$PROJECT_LOCK_FILE" ]; then
         continue
       fi
       # The entry is a flake-owned link; one already in the target wins.
@@ -141,9 +134,8 @@ migrate_project_link_dir() {
         mv "$entry" "$target_root/$name"
       fi
     done
-    local src_lock=""
-    for src_lock in "$dir/$PROJECT_LOCK_FILE" "$dir/$LEGACY_PROJECT_LOCK_FILE"; do
-      [ -f "$src_lock" ] || continue
+    local src_lock="$dir/$PROJECT_LOCK_FILE"
+    if [ -f "$src_lock" ]; then
       if [ -f "$target_root/$PROJECT_LOCK_FILE" ]; then
         local tmp="$target_root/$PROJECT_LOCK_FILE.tmp.$$"
         jq -s '.[1] + {skills: ((.[0].skills // {}) + (.[1].skills // {}))}' \
@@ -153,7 +145,7 @@ migrate_project_link_dir() {
       else
         mv "$src_lock" "$target_root/$PROJECT_LOCK_FILE"
       fi
-    done
+    fi
     rmdir "$dir"
   fi
   printf 'migrated: %s -> %s\n' "$dir" "$target_root"
@@ -195,14 +187,12 @@ sync_project_excludes() {
 
   local -a locks=(
     "$target_root/$PROJECT_LOCK_FILE"
-    "$target_root/$LEGACY_PROJECT_LOCK_FILE"
   )
   while IFS= read -r wt; do
     case "$wt" in
     "worktree "*)
       locks+=(
         "${wt#worktree }/$prefix$project_suffix/$PROJECT_LOCK_FILE"
-        "${wt#worktree }/$prefix$project_suffix/$LEGACY_PROJECT_LOCK_FILE"
       )
       ;;
     esac

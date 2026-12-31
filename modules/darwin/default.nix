@@ -65,20 +65,6 @@ let
   cfg = config.services.${constants.name};
 in
 {
-  # Legacy option paths; forward to services.agent-skills-nix.<opt>.
-  imports = constants.mkRenamedOptionModules {
-    inherit lib;
-    fromPrefix = [
-      "services"
-      constants.legacyName
-    ];
-    toPrefix = [
-      "services"
-      constants.name
-    ];
-    optionNames = builtins.attrNames optionDecls;
-  };
-
   options.services.${constants.name} = optionDecls;
 
   config = lib.mkIf cfg.enable (
