@@ -2,8 +2,7 @@
 # which `$target_root` entries are "ours" (built by this agent-skills-nix
 # lineage). The check is layered:
 #   1. If the symlink target is live, read `.agent-skills-nix-managed.json`
-#      (or the legacy sentinel) and verify `managedBy` equals `upstream_url`
-#      or an entry in `former_upstream_urls`. This is the strict signal.
+#      and verify `managedBy` equals `upstream_url`. This is the strict signal.
 #   2. If the symlink target is broken (store path GC'd), fall back to
 #      checking for a GC root for <name>: the entry's own directory's
 #      record (`agent-skills/targets/<tag>/<name>`, see gc_record_path),
@@ -20,25 +19,15 @@
 
 # is_ours_live  $entry  $upstream_url
 # Returns 0 if the symlink is alive AND its sentinel's `managedBy` matches
-# `upstream_url` or any entry in the `former_upstream_urls` array.
+# `upstream_url`.
 is_ours_live() {
-  local entry="$1" upstream="$2" sentinel managed_by former
+  local entry="$1" upstream="$2" sentinel managed_by
   [ -L "$entry" ] || return 1
   [ -e "$entry" ] || return 1
   sentinel=$(find_sentinel_file "$entry") || return 1
   managed_by=$(jq -r '.managedBy // empty' "$sentinel" 2>/dev/null) || return 1
   [ -n "$managed_by" ] || return 1
-  if [ "$managed_by" = "$upstream" ]; then
-    return 0
-  fi
-  if declare -p former_upstream_urls >/dev/null 2>&1; then
-    for former in "${former_upstream_urls[@]}"; do
-      if [ "$managed_by" = "$former" ]; then
-        return 0
-      fi
-    done
-  fi
-  return 1
+  [ "$managed_by" = "$upstream" ]
 }
 
 # is_ours_broken  $entry  $gcroots_dir
@@ -70,10 +59,6 @@ is_ours_broken() {
 is_ours_broken_by_lock() {
   local entry="$1" lock name store_path target
   lock="$(dirname "$entry")/$LOCK_FILE"
-  if [ ! -f "$lock" ]; then
-    # Legacy lock filename fallback for targets not yet migrated.
-    lock="$(dirname "$entry")/$LEGACY_LOCK_FILE"
-  fi
   [ -f "$lock" ] || return 1
   name=$(basename "$entry")
   store_path=$(jq -r --arg n "$name" '

@@ -32,19 +32,15 @@ LEGACY_GC_SHARED_SUBDIR="claude-skills"          # previous shared layout's dir,
 GC_TARGET_RECORD=".target"                       # a target's record of its own dir, in its records dir
 GC_ANCHOR_SUFFIX=".refs"                         # suffix of a shared root's anchor file
 # Wait timeout for the shared layout's lock (seconds), reading
-# <ENV_PREFIX>_GC_LOCK_TIMEOUT with legacy fallback.
+# <ENV_PREFIX>_GC_LOCK_TIMEOUT.
 GC_LOCK_TIMEOUT=$(resolve_tool_env GC_LOCK_TIMEOUT 120)
 
 # find_sentinel_file <skill-dir> — print the path to the skill's sentinel
-# file (preferring SENTINEL_FILE, falling back to LEGACY_SENTINEL_FILE),
-# or return 1 if neither exists.
+# file ($SENTINEL_FILE), or return 1 if it does not exist.
 find_sentinel_file() {
   local dir=$1
   if [ -f "$dir/$SENTINEL_FILE" ]; then
     printf '%s/%s' "$dir" "$SENTINEL_FILE"
-    return 0
-  elif [ -f "$dir/$LEGACY_SENTINEL_FILE" ]; then
-    printf '%s/%s' "$dir" "$LEGACY_SENTINEL_FILE"
     return 0
   fi
   return 1

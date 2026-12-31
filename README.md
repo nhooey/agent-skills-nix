@@ -591,7 +591,7 @@ A standard-library module that the checking platform lacks, such as `winreg` on 
 ### The `skill-flake` form
 
 The `skill-flake` rule reads a skill's `skillName` by calling its flake's `outputs` with a stand-in `mkSkillFlake` that returns its arguments, and empty sets for every other input, so the flake builds nothing.
-It reads this form, where `outputs` names agent-skills-nix's input `agent-skills-nix` (or the legacy name `agent-skill-flake`) and reads no other input outside the arguments it passes on:
+It reads this form, where `outputs` names agent-skills-nix's input `agent-skills-nix` and reads no other input outside the arguments it passes on:
 
 ```nix
 {
@@ -686,7 +686,7 @@ All of those are gone:
 - Replace `installRoot = "$HOME/.codex/skills"` / `envVarOverride = "CODEX_SKILLS_DIR"` with `agent = "codex"`.
 - Replace `installRoot = "/some/custom/path"` at install time with `nix run .#install -- --scope=custom --root=/some/custom/path`.
 - Replace `CLAUDE_SKILLS_DIR=…` env overrides with the same `--scope=custom --root=…` flags.
-- Replace `services.agent-skill-flake.installRoot` / `programs.agent-skill-flake.installRoot` module options with `scope = "personal" | "project" | "custom";` (and `root = "..."` when `scope = "custom"`).
+- Replace `services.agent-skills-nix.installRoot` / `programs.agent-skills-nix.installRoot` module options with `scope = "personal" | "project" | "custom";` (and `root = "..."` when `scope = "custom"`).
 
 The home-manager / nix-darwin module options now require `scope` to be set explicitly — there is no default.
 `scope = "personal"` is the usual choice for a home-manager activation.
@@ -702,7 +702,7 @@ The pre-`--scope` API (`installRoot` / `envVarOverride` / `CLAUDE_SKILLS_DIR`) i
 Before removing or renaming any public flake library output, NixOS/Home Manager/nix-darwin module option, or `.agents/skills.yaml` key, `agent-skills-nix` keeps a compatibility shim for at least one full bump cascade across downstream consumers:
 
 - **Flake library outputs:** legacy aliases emit `lib.warn` / `builtins.warn` while forwarding to the replacement.
-- **Module options:** retiring NixOS, Home Manager, and nix-darwin options forward via `lib.mkRenamedOptionModule` (or `constants.mkRenamedOptionModules`).
+- **Module options:** retiring NixOS, Home Manager, and nix-darwin options forward via `lib.mkRenamedOptionModule`.
 - **`.agents/skills.yaml` keys:** retiring keys stay accepted by the reconciler and are marked `"deprecated": true` in [`schemas/skills.v1.schema.json`](schemas/skills.v1.schema.json).
 
 Shims and deprecated schema properties are deleted only after all downstream consumers have migrated and completed a full bump cascade.

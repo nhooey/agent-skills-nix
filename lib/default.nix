@@ -5,19 +5,12 @@ let
 
   # Hardcoded canonical URL for this lineage, baked into every skill's
   # provenance sentinel. A fork that wants its own lineage passes its own
-  # `upstreamUrl` (or edits this string and clears `defaultFormerUpstreamUrls`).
+  # `upstreamUrl` (or edits this string).
   defaultUpstreamUrl = "github:nhooey/${constants.name}";
-
-  # Former lineage URLs that ownership checks (`is_ours_live`) accept
-  # alongside `upstreamUrl`. Applied only when `upstreamUrl` is this
-  # repository's own default; a fork that overrides `upstreamUrl` gets `[]`
-  # unless it passes `formerUpstreamUrls` explicitly.
-  defaultFormerUpstreamUrls = [ "github:nhooey/${constants.legacyName}" ];
 in
 {
   self,
   upstreamUrl ? defaultUpstreamUrl,
-  formerUpstreamUrls ? if upstreamUrl == defaultUpstreamUrl then defaultFormerUpstreamUrls else [ ],
 }:
 let
   # `lib` via this flake's own nixpkgs input, so default.nix keeps its
@@ -34,7 +27,7 @@ let
   #   two dirty builds on the same parent commit (different uncommitted
   #   changes → different narHash). Always present, clean or dirty.
   provenance = {
-    inherit upstreamUrl formerUpstreamUrls;
+    inherit upstreamUrl;
     rev = lib.removeSuffix "-dirty" (self.rev or self.dirtyRev or "unknown");
     dirty = !(self ? rev);
     narHash = self.narHash or "unknown";
@@ -55,7 +48,6 @@ in
 {
   inherit
     upstreamUrl
-    formerUpstreamUrls
     provenance
     defaultSystems
     ;

@@ -1,7 +1,7 @@
 # lineage-sweep.bash — the shared target-dir sweep behind `reap` and `purge`.
 #
 # Both verbs remove entries this agent-skills-nix lineage owns
-# (`managedBy` matches `$upstream_url` or an entry in `former_upstream_urls`)
+# (`managedBy` matches `$upstream_url`)
 # from $target_root, then prune orphan GC roots. They differ ONLY in which
 # managed entries qualify in pass 1:
 #   reap  → only entries whose store path was GC'd      (is_ours_broken)
@@ -14,7 +14,6 @@
 #
 # Caller contract (set/define before calling lineage_sweep):
 #   $target_root $gcroots_dir $upstream_url  — from scope.bash + extraEnv
-#   former_upstream_urls[]                   — from extraEnv (may be empty)
 #   $sweep_label                             — past tense, e.g. "reaped"
 #   $sweep_verb                              — imperative, e.g. "reap"
 #   $dry_run                                 — "1" prints without removing

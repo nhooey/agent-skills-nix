@@ -67,7 +67,7 @@ if ! report=$(jq --arg lock_file "$lock_file" '
     .
   end
   | def is_skill_node($key; $val):
-      (($val.inputs // {}) | (has("agent-skills-nix") or has("agent-skill-flake")))
+      (($val.inputs // {}) | has("agent-skills-nix"))
       or (($key | sub("_[0-9]+$"; "") | ascii_downcase)
           | test("(^|-)skills?(-src)?$|skillspkgs|agent-skills-nixpkgs"))
       or ((($val.locked.repo // $val.original.repo // "") | ascii_downcase)

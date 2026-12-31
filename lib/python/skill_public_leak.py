@@ -41,9 +41,7 @@ HOME_PATH_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 )
 
 SKIP_DIR_NAMES: frozenset[str] = frozenset((".git", "__pycache__"))
-SKIP_FILE_NAMES: frozenset[str] = frozenset(
-    (".agent-skills-nix-managed.json", ".agent-skill-flake-managed.json")
-)
+SKIP_FILE_NAMES: frozenset[str] = frozenset((".agent-skills-nix-managed.json",))
 
 
 @dataclass(frozen=True, slots=True)

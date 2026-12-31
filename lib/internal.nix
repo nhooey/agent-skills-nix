@@ -433,7 +433,6 @@ let
         scriptInputsNames = lib.escapeShellArg (lib.concatMapStringsSep " " lib.getName scriptInputs);
         contentHashBash = lib.escapeShellArg "${./bash/content-hash.bash}";
         sentinelFile = lib.escapeShellArg constants.sentinelFile;
-        legacySentinelFile = lib.escapeShellArg constants.legacySentinelFile;
       };
     in
     assert assertValidSkillName name "skill name";
@@ -602,14 +601,6 @@ let
   # and source the layout helper.
   projectLinkEnv = profile: "project_link='${profile.projectLink or ""}'";
 
-  # Bash-array declaration for `former_upstream_urls`, emitted beside
-  # `upstream_url` in every verb that reads `managedBy` via `ownership.bash`.
-  formerUpstreamUrlsEnv =
-    provenance:
-    let
-      urls = if provenance == null then [ ] else (provenance.formerUpstreamUrls or [ ]);
-    in
-    "declare -a former_upstream_urls=(${lib.concatMapStringsSep " " lib.escapeShellArg urls})";
   projectScopeModules = [
     ./bash/ownership.bash
     ./bash/lock.bash
@@ -649,7 +640,6 @@ let
       ];
       extraEnv = ''
         upstream_url='${provenance.upstreamUrl}'
-        ${formerUpstreamUrlsEnv provenance}
         ${projectLinkEnv profile}
       '';
       sourceModules = projectScopeModules ++ [ ./bash/lineage-sweep.bash ];
@@ -707,7 +697,6 @@ let
         ];
       extraEnv = ''
         upstream_url='${provenance.upstreamUrl}'
-        ${formerUpstreamUrlsEnv provenance}
         owner_app='${appName}'
         ${projectLinkEnv profile}
         default_project_update_command=${

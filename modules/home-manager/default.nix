@@ -120,20 +120,6 @@ let
       '' "--scope=${cfg.scope}");
 in
 {
-  # Legacy option paths; forward to programs.agent-skills-nix.<opt>.
-  imports = constants.mkRenamedOptionModules {
-    inherit lib;
-    fromPrefix = [
-      "programs"
-      constants.legacyName
-    ];
-    toPrefix = [
-      "programs"
-      constants.name
-    ];
-    optionNames = builtins.attrNames optionDecls;
-  };
-
   options.programs.${constants.name} = optionDecls;
 
   config = lib.mkIf cfg.enable {

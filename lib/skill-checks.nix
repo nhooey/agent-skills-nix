@@ -60,8 +60,6 @@ let
         self = { };
         nixpkgs = { };
         ${constants.name} = mkSkillFlakeStub;
-        # Legacy flake input name read for skill flakes that still name the input agent-skill-flake.
-        ${constants.legacyName} = mkSkillFlakeStub;
       };
       wanted = builtins.functionArgs outputs;
       inputs = if wanted == { } then stubs else lib.mapAttrs (name: _: stubs.${name} or { }) wanted;

@@ -114,7 +114,6 @@ let
           normalizeFrontmatterAwk = lib.escapeShellArg normalizeFrontmatterAwk;
           contentHashBash = lib.escapeShellArg "${./bash/content-hash.bash}";
           sentinelFile = lib.escapeShellArg constants.sentinelFile;
-          legacySentinelFile = lib.escapeShellArg constants.legacySentinelFile;
         }
       }\n";
       meta = drv.meta or { };
