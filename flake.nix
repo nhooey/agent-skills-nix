@@ -13,6 +13,15 @@
     };
 
     systems.url = "github:nix-systems/default";
+
+    agent-harness-specs = {
+      url = "github:nhooey/agent-harness-specs";
+      inputs = {
+        flake-parts.follows = "flake-parts";
+        nixpkgs.follows = "nixpkgs";
+        systems.follows = "systems";
+      };
+    };
   };
 
   outputs =

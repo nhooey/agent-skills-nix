@@ -9,9 +9,14 @@
 #
 # `enable` is intentionally left to each module (the wording differs by
 # context), and the darwin shim adds its own `user` option.
-{ lib }:
+{
+  lib,
+  agentProfiles,
+  antigravityGlobalSkillPaths,
+}:
 let
   constants = import ./constants.nix;
+  knownAgentsText = lib.concatMapStringsSep ", " (a: "`${a}`") (builtins.attrNames agentProfiles);
 in
 {
   skills = lib.mkOption {
@@ -56,9 +61,10 @@ in
       Which agent's filesystem layout to target. Each profile in
       `lib/agent-profiles.nix` names per-scope install suffixes
       (`$HOME/<personalSuffix>` and
-      `<project-root>/<projectSuffix>`). Currently supports
-      `claude-code`, `codex`, `cursor`, `antigravity`. Throws at eval if
-      the name isn't a known profile.
+      `<project-root>/<projectSuffix>`), projected from
+      `agent-harness-specs` plus external overlays. Supported profiles:
+      ${knownAgentsText}. Throws at eval if the name isn't a known
+      profile.
     '';
   };
 
@@ -110,11 +116,8 @@ in
 
   antigravityGlobalSkillPaths = lib.mkOption {
     type = lib.types.listOf lib.types.str;
-    default = [
-      ".gemini/antigravity-cli/skills"
-      ".gemini/config/skills"
-    ];
-    example = [ ".gemini/antigravity-cli/skills" ];
+    default = antigravityGlobalSkillPaths;
+    example = [ (builtins.head antigravityGlobalSkillPaths) ];
     description = ''
       Paths relative to `home.homeDirectory` linked to the reconciled skills
       directory via `home.file` when `linkAntigravityGlobalSkills` is `true`.

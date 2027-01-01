@@ -30,13 +30,23 @@
 }:
 let
   constants = import ../../lib/constants.nix;
-  internal = import ../../lib/internal.nix { inherit nixpkgs; };
+  harnessProjection = import ../../lib/agent-profiles.nix {
+    inherit lib;
+    registry = self.inputs.agent-harness-specs.lib.registry;
+  };
+  internal = import ../../lib/internal.nix {
+    inherit nixpkgs;
+    inherit (harnessProjection) agentProfiles;
+  };
   flakeLib = import ../../lib { inherit self; };
 
   optionDecls = {
     enable = lib.mkEnableOption "${constants.name} home-manager activation hook";
   }
-  // import ../../lib/options-agent-skills-nix.nix { inherit lib; };
+  // import ../../lib/options-agent-skills-nix.nix {
+    inherit lib;
+    inherit (harnessProjection) agentProfiles antigravityGlobalSkillPaths;
+  };
 
   cfg = config.programs.${constants.name};
   system = pkgs.stdenv.hostPlatform.system;

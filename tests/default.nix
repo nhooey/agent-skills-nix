@@ -2541,4 +2541,61 @@ in
         DEVSHELL_HOOK = passingRepo.devShells.${system}.default.shellHook;
       };
     };
+
+  # Pure evaluation check verifying that `lib.agentProfiles` projects
+  # registry-backed harnesses from `inputs.agent-harness-specs.lib.registry`
+  # without IFD while layering external harnesses (`cursor`), and that
+  # `lib.resolveAgentProfile` accepts projected profiles and rejects unknown ones.
+  agent-profiles-projected-from-harness-specs =
+    let
+      profiles = self.lib.agentProfiles;
+      expected = {
+        claude-code = {
+          displayName = "Claude Code";
+          personalSuffix = ".claude/skills";
+          projectSuffix = ".agents/skills";
+          projectLink = ".claude/skills";
+          personalTakesPrecedence = true;
+        };
+        codex = {
+          displayName = "OpenAI Codex CLI";
+          personalSuffix = ".agents/skills";
+          projectSuffix = ".agents/skills";
+        };
+        antigravity = {
+          displayName = "Antigravity CLI";
+          personalSuffix = ".gemini/antigravity-cli/skills";
+          projectSuffix = ".agents/skills";
+        };
+        opencode = {
+          displayName = "OpenCode";
+          personalSuffix = ".config/opencode/skills";
+          projectSuffix = ".opencode/skills";
+        };
+        cursor = {
+          displayName = "Cursor";
+          personalSuffix = ".cursor/skills";
+          projectSuffix = ".cursor/skills";
+        };
+      };
+      resolvedOpenCode = self.lib.resolveAgentProfile {
+        inherit nixpkgs;
+        agent = "opencode";
+      };
+      unknownAttempt = builtins.tryEval (
+        builtins.deepSeq (self.lib.resolveAgentProfile {
+          inherit nixpkgs;
+          agent = "nonexistent-harness";
+        }) true
+      );
+    in
+    mkEvalCheck {
+      name = "agent-profiles-projected-from-harness-specs";
+      cond =
+        profiles == expected && resolvedOpenCode == expected.opencode && unknownAttempt.success == false;
+      msg =
+        "agent-profiles-projected-from-harness-specs: unexpected lib.agentProfiles.\n"
+        + "expected: ${builtins.toJSON expected}\n"
+        + "got: ${builtins.toJSON profiles}";
+    };
 }

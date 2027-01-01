@@ -81,12 +81,14 @@
   # input; the default value of `systems` above, and threaded into the
   # `base` build below.
   defaultSystems,
+  # Injected by lib/default.nix from `agent-harness-specs`.
+  agentProfiles,
 }:
 let
   inherit (nixpkgs) lib;
-  marketplace = import ./marketplace.nix { };
+  marketplace = import ./marketplace.nix { inherit agentProfiles; };
   inherit (marketplace) withNamePrefixSource;
-  internal = import ./internal.nix { inherit nixpkgs; };
+  internal = import ./internal.nix { inherit nixpkgs agentProfiles; };
   checkFragmentsLib = import ./check-fragments.nix { inherit lib; };
 
   normalizedCheckFragments = checkFragmentsLib.normalizeMap "mkAggregateSkillsFlake" checkFragments;
@@ -110,6 +112,7 @@ let
           agent
           provenance
           defaultSystems
+          agentProfiles
           namespaceFn
           source
           checkFragments

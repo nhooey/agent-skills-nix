@@ -651,31 +651,35 @@ nix flake check --override-input agent-skills-nix path:/path/to/agent-skills-nix
 ## Targeting other agents
 
 The defaults target Claude Code's `~/.claude/skills/` directory via the `claude-code` agent profile.
-To support [Codex][codex], [Cursor][cursor], or any other agent that adopts the same skill format, pick a different `agent`:
+To support [Antigravity CLI][antigravity], [Codex][codex], [OpenCode][opencode], [Cursor][cursor], or another agent that adopts the same skill format, pick a different `agent`:
 
 ```nix
 agent-skills-nix.lib.mkSkillFlake {
   inherit nixpkgs;
   skillName = "my-skill";
   src       = ./.;
-  agent     = "codex";   # → installs at $HOME/.codex/skills/ for --scope=personal
+  agent     = "codex";   # → installs at $HOME/.agents/skills/ for --scope=personal
 }
 ```
 
-Built-in profiles (see [`lib/agent-profiles.nix`](lib/agent-profiles.nix)):
+Built-in profiles in [`lib/agent-profiles.nix`](lib/agent-profiles.nix) are projected from `inputs.agent-harness-specs.lib.registry` without IFD, with external harnesses absent from the registry layered separately:
 
-| `agent`        | personal-scope (`$HOME/…`) | project-scope (`<root>/…`) |
-|----------------|----------------------------|----------------------------|
-| `claude-code`  | `.claude/skills`           | `.agents/skills` (linked from `.claude/skills`) |
-| `codex`        | `.codex/skills`            | `.codex/skills`            |
-| `cursor`       | `.cursor/skills`           | `.cursor/skills`           |
+| `agent`       | Source                | personal-scope (`$HOME/…`)       | project-scope (`<root>/…`)                      |
+| ------------- | --------------------- | -------------------------------- | ----------------------------------------------- |
+| `claude-code` | `agent-harness-specs` | `.claude/skills`                 | `.agents/skills` (linked from `.claude/skills`) |
+| `codex`       | `agent-harness-specs` | `.agents/skills`                 | `.agents/skills`                                |
+| `antigravity` | `agent-harness-specs` | `.gemini/antigravity-cli/skills` | `.agents/skills`                                |
+| `opencode`    | `agent-harness-specs` | `.config/opencode/skills`        | `.opencode/skills`                              |
+| `cursor`      | External overlay      | `.cursor/skills`                 | `.cursor/skills`                                |
 
 A profile's optional `projectLink` names a project-root path that install and reconcile symlink to its project-scope directory.
-Its `displayName` names the agent in reconcile's messages, and `personalTakesPrecedence`, set for `claude-code`, lets the warning about a skill that differs from the personal scope's copy say the agent uses the personal one.
-To add a new agent, append an entry to `lib/agent-profiles.nix`.
+Its `displayName` names the agent in reconcile's messages, and `personalTakesPrecedence` (derived from `artifact.skills.precedence_order` and set for `claude-code`) lets the warning about a skill that differs from the personal scope's copy say the agent uses the personal one.
+To add a new agent, add its harness to `agent-harness-specs` and register a binding in `lib/agent-profiles.nix` (or layer an external overlay when the harness is not in `agent-harness-specs`).
 An unknown `agent` value throws at eval with the list of known profiles.
 
+[antigravity]: https://antigravity.google
 [codex]: https://github.com/openai/codex
+[opencode]: https://opencode.ai/
 [cursor]: https://www.cursor.com/
 
 ## Migration from pre-scope versions
