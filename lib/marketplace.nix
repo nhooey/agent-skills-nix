@@ -14,7 +14,7 @@
 # internal.nix / mk-all-skills-flake.nix. `internal.nix` is imported lazily
 # with the `nixpkgs` each call is handed, so this module has no top-level
 # nixpkgs dependency.
-{ }:
+{ agentProfiles }:
 let
   withNamePrefix = import ./with-name-prefix.nix { };
 
@@ -35,7 +35,7 @@ let
       packagePrefix ? null,
     }:
     let
-      internal = import ./internal.nix { inherit nixpkgs; };
+      internal = import ./internal.nix { inherit nixpkgs agentProfiles; };
       pp = if packagePrefix == null then internal.defaultPackagePrefix else packagePrefix;
       pkgs = nixpkgs.legacyPackages.${system};
       attrs = source.packages.${system};
@@ -58,10 +58,8 @@ let
   # Resolve an agent profile by name (public wrapper around the internal
   # resolver) for callers who need the profile directly.
   resolveAgentProfile =
-    { nixpkgs, agent }: (import ./internal.nix { inherit nixpkgs; }).resolveAgentProfile agent;
-
-  # Pure-data attrset of supported agent profiles (no nixpkgs needed).
-  agentProfiles = import ./agent-profiles.nix;
+    { nixpkgs, agent }:
+    (import ./internal.nix { inherit nixpkgs agentProfiles; }).resolveAgentProfile agent;
 in
 {
   inherit

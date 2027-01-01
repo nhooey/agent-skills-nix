@@ -75,9 +75,10 @@
   # Which agent's filesystem layout to target. Each profile in
   # lib/agent-profiles.nix names a per-scope install suffix
   # (`$HOME/<personalSuffix>` for personal scope,
-  # `<project-root>/<projectSuffix>` for project scope). Currently
-  # supports `claude-code`, `codex`, `cursor`. Throws at eval if the
-  # name isn't a known profile.
+  # `<project-root>/<projectSuffix>` for project scope). Profiles are
+  # projected from `agent-harness-specs` (`antigravity`, `claude-code`,
+  # `codex`, `opencode`) plus external overlays (`cursor`). Throws at eval
+  # if the name isn't a known profile.
   agent ? "claude-code",
   # Injected by lib/default.nix from this flake's `self`. Bakes into the
   # skill's sentinel so reconcile/reap can scope to "things I built".
@@ -85,9 +86,11 @@
   # Injected by lib/default.nix from this flake's `nix-systems/default`
   # input; the default value of `systems` above.
   defaultSystems,
+  # Injected by lib/default.nix from `agent-harness-specs`.
+  agentProfiles,
 }:
 let
-  internal = import ./internal.nix { inherit nixpkgs; };
+  internal = import ./internal.nix { inherit nixpkgs agentProfiles; };
   checkFragmentsLib = import ./check-fragments.nix { inherit (nixpkgs) lib; };
 
   forAllSystems = internal.forAllSystems systems;

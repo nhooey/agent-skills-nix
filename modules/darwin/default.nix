@@ -37,6 +37,10 @@
 }:
 let
   constants = import ../../lib/constants.nix;
+  harnessProjection = import ../../lib/agent-profiles.nix {
+    inherit lib;
+    registry = self.inputs.agent-harness-specs.lib.registry;
+  };
 
   optionDecls = {
     enable = lib.mkEnableOption "${constants.name} user-activation hook (via home-manager)";
@@ -60,7 +64,10 @@ let
   # (`skills`, `autoDiscover`, `agent`, `scope`, `root`,
   # `linkAntigravityGlobalSkills`, `antigravityGlobalSkillPaths`) — shared so
   # the shim's option types stay in lockstep with what it forwards into.
-  // import ../../lib/options-agent-skills-nix.nix { inherit lib; };
+  // import ../../lib/options-agent-skills-nix.nix {
+    inherit lib;
+    inherit (harnessProjection) agentProfiles antigravityGlobalSkillPaths;
+  };
 
   cfg = config.services.${constants.name};
 in

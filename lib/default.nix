@@ -40,10 +40,20 @@ let
   # (`agent-skills-nix.inputs.systems.follows = "systems"`) without forking.
   defaultSystems = builtins.filter (system: system != "x86_64-darwin") (import self.inputs.systems);
 
+  # Agent profiles projected from `agent-harness-specs` (IFD-free JSON) plus
+  # external overlays.
+  inherit
+    (import ./agent-profiles.nix {
+      inherit lib;
+      registry = self.inputs.agent-harness-specs.lib.registry;
+    })
+    agentProfiles
+    ;
+
   # Marketplace / aggregation helpers. Defined in their own module so
   # mk-aggregate-skills-flake.nix can reuse them without importing through
   # this file (which takes `self`, so re-entering it would be circular).
-  marketplace = import ./marketplace.nix { };
+  marketplace = import ./marketplace.nix { inherit agentProfiles; };
 in
 {
   inherit
@@ -52,15 +62,34 @@ in
     defaultSystems
     ;
 
-  mkSkillFlake = args: import ./mk-skill-flake.nix (args // { inherit provenance defaultSystems; });
+  mkSkillFlake =
+    args:
+    import ./mk-skill-flake.nix (
+      args
+      // {
+        inherit provenance defaultSystems agentProfiles;
+      }
+    );
 
   mkAllSkillsFlake =
-    args: import ./mk-all-skills-flake.nix (args // { inherit provenance defaultSystems; });
+    args:
+    import ./mk-all-skills-flake.nix (
+      args
+      // {
+        inherit provenance defaultSystems agentProfiles;
+      }
+    );
 
   # Pure-nixpkgs skill repository flake builder (no flake-parts, systems,
   # devshell, or treefmt-nix required in consumers).
   mkSkillRepoFlake =
-    args: import ./mk-skill-repo-flake.nix (args // { inherit provenance defaultSystems; });
+    args:
+    import ./mk-skill-repo-flake.nix (
+      args
+      // {
+        inherit provenance defaultSystems agentProfiles;
+      }
+    );
 
   # Discover canonical per-skill `<dir>/<skill>/check-fragments.yaml` catalogs
   # for passing to `mkAllSkillsFlake` / `mkSkillRepoFlake`. Rejects legacy root
@@ -95,11 +124,24 @@ in
   # with a list of (optionally prefixed) upstream source flakes into one
   # package set.
   mkAggregateSkillsFlake =
-    args: import ./mk-aggregate-skills-flake.nix (args // { inherit provenance defaultSystems; });
+    args:
+    import ./mk-aggregate-skills-flake.nix (
+      args
+      // {
+        inherit provenance defaultSystems agentProfiles;
+      }
+    );
 
   # A curated combination: an aggregate that is also a valid source, bundled
   # with one home-manager `env` per system.
-  mkCombination = args: import ./mk-combination.nix (args // { inherit provenance defaultSystems; });
+  mkCombination =
+    args:
+    import ./mk-combination.nix (
+      args
+      // {
+        inherit provenance defaultSystems agentProfiles;
+      }
+    );
 
   # Startup customization token budget check helper for any skill set, skills
   # env, or skill directory, with optional workspace rules and MCP reserve.

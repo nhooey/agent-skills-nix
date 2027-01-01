@@ -1,4 +1,4 @@
-{ nixpkgs }:
+{ nixpkgs, agentProfiles }:
 let
   inherit (nixpkgs) lib;
   constants = import ./constants.nix;
@@ -7,8 +7,6 @@ let
   # (packages/apps/devShells). `forAllSystems systems (system: …)` →
   # `{ <system> = …; }`.
   forAllSystems = systems: f: lib.genAttrs systems (system: f system);
-
-  agentProfiles = import ./agent-profiles.nix;
 
   # Shared awk that normalizes installed SKILL.md frontmatter `name:`.
   # Used by both `mkSkill` (below) and `withNamePrefix`.

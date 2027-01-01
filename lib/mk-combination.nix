@@ -38,10 +38,11 @@
   # Injected by lib/default.nix, as in the other builders.
   provenance,
   defaultSystems,
+  agentProfiles,
 }:
 let
   inherit (nixpkgs) lib;
-  internal = import ./internal.nix { inherit nixpkgs; };
+  internal = import ./internal.nix { inherit nixpkgs agentProfiles; };
   mkSkillsEnv = import ./mk-skills-env.nix { };
   checkFragmentsLib = import ./check-fragments.nix { inherit lib; };
 
@@ -63,6 +64,7 @@ let
       systems
       provenance
       defaultSystems
+      agentProfiles
       preferences
       projectUpdateCommand
       ;

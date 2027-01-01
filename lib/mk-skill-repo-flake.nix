@@ -93,10 +93,11 @@
   # Injected by lib/default.nix.
   provenance,
   defaultSystems,
+  agentProfiles,
 }:
 let
   inherit (nixpkgs) lib;
-  internal = import ./internal.nix { inherit nixpkgs; };
+  internal = import ./internal.nix { inherit nixpkgs agentProfiles; };
   checkFragmentsLib = import ./check-fragments.nix { inherit lib; };
   mkSkillsEnv = import ./mk-skills-env.nix { };
   skillBudgetLib = import ./skill-budget.nix;
@@ -163,6 +164,7 @@ let
       checkFragments
       provenance
       defaultSystems
+      agentProfiles
       ;
     skillsDir = resolvedSkillsDir;
     source = resolvedSource;
