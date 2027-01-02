@@ -13,11 +13,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798729307,
-        "narHash": "sha256-tkfhr7E6FkuFbI2i3F2yaMZEDq2FQcrAWLYS/HZsAho=",
+        "lastModified": 1798897944,
+        "narHash": "sha256-t9aCY+dQAhopEEMHuwRVcnjpze1xYrgqajCjNgnbsxg=",
         "owner": "nhooey",
         "repo": "agent-harness-specs",
-        "rev": "3787a24940f1266aa4c4af236761af26a0fb45d7",
+        "rev": "f9b52b38f962197747d4cc35c9e48fe000de3bd4",
         "type": "github"
       },
       "original": {
