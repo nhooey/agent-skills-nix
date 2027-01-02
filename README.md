@@ -676,6 +676,7 @@ A profile's optional `projectLink` names a project-root path that install and re
 Its `displayName` names the agent in reconcile's messages, and `personalTakesPrecedence` (derived from `artifact.skills.precedence_order` and set for `claude-code`) lets the warning about a skill that differs from the personal scope's copy say the agent uses the personal one.
 To add a new agent, add its harness to `agent-harness-specs` and register a binding in `lib/agent-profiles.nix` (or layer an external overlay when the harness is not in `agent-harness-specs`).
 An unknown `agent` value throws at eval with the list of known profiles.
+`lib.harnessSpecs` ([`lib/harness-specs.nix`](lib/harness-specs.nix)) also exposes `agent-harness-specs`'s canonical `{off, remind, review, block}` hook modes (`hookModes`, `hookModeAliases`, `hookModeCapabilities`, `normalizeHookMode`), `sideEffectProfiles` (`toolsForSideEffectProfile`), and per-harness `hookCapabilities` (`supportsHookMode`) without IFD.
 
 [antigravity]: https://antigravity.google
 [codex]: https://github.com/openai/codex

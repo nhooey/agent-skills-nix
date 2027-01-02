@@ -50,6 +50,13 @@ let
     agentProfiles
     ;
 
+  # Canonical hook modes, side-effect profiles, and per-harness hook capability
+  # tables projected from `agent-harness-specs` (IFD-free JSON).
+  harnessSpecs = import ./harness-specs.nix {
+    inherit lib;
+    registry = self.inputs.agent-harness-specs.lib.registry;
+  };
+
   # Marketplace / aggregation helpers. Defined in their own module so
   # mk-aggregate-skills-flake.nix can reuse them without importing through
   # this file (which takes `self`, so re-entering it would be circular).
@@ -60,6 +67,7 @@ in
     upstreamUrl
     provenance
     defaultSystems
+    harnessSpecs
     ;
 
   mkSkillFlake =

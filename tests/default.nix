@@ -2598,4 +2598,101 @@ in
         + "expected: ${builtins.toJSON expected}\n"
         + "got: ${builtins.toJSON profiles}";
     };
+
+  # Pure evaluation check verifying IFD-free consumption of the refreshed
+  # `agent-harness-specs` `dist/registry.json` projections: canonical
+  # `{off, remind, review, block}` hook modes (with deprecated `deny` -> `block`
+  # alias), `side_effect_profiles`, and per-harness `hook_capabilities`.
+  harness-specs-projections-consumed =
+    let
+      hs = self.lib.harnessSpecs;
+      expectedHookModes = [
+        "off"
+        "remind"
+        "review"
+        "block"
+      ];
+      expectedProfiles = [
+        "exec"
+        "meta"
+        "network"
+        "orchestration"
+        "read_only"
+        "workspace_mutate"
+      ];
+      expectedHarnesses = [
+        "antigravity-cli"
+        "claude-code"
+        "codex"
+        "grok-build"
+        "opencode"
+      ];
+      sortedHookModes = lib.sort (a: b: a < b) hs.hookModes;
+      allModeCapsPresent = lib.all (
+        m:
+        hs.hookModeCapabilities ? ${m}
+        && builtins.isList hs.hookModeCapabilities.${m}.any_of_capabilities
+        && builtins.isString hs.hookModeCapabilities.${m}.description
+      ) expectedHookModes;
+      allProfilesValid = lib.all (
+        p:
+        hs.sideEffectProfiles ? ${p}
+        && builtins.isString hs.sideEffectProfiles.${p}.description
+        && builtins.isList hs.sideEffectProfiles.${p}.tool_classes
+        && lib.all (
+          h:
+          hs.sideEffectProfiles.${p}.by_harness ? ${h}
+          && builtins.isList hs.sideEffectProfiles.${p}.by_harness.${h}
+          && builtins.length hs.sideEffectProfiles.${p}.by_harness.${h} > 0
+        ) expectedHarnesses
+      ) expectedProfiles;
+      allHookCapsCoverModes = lib.all (
+        h:
+        hs.hookCapabilities ? ${h}
+        && builtins.length (builtins.attrNames hs.hookCapabilities.${h}) > 0
+        && lib.all (
+          ev:
+          let
+            entry = hs.hookCapabilities.${h}.${ev};
+          in
+          entry ? modes
+          && lib.sort (a: b: a < b) (builtins.attrNames entry.modes) == sortedHookModes
+          && lib.all (m: builtins.isBool entry.modes.${m}.supported) expectedHookModes
+        ) (builtins.attrNames hs.hookCapabilities.${h})
+      ) expectedHarnesses;
+      unknownModeAttempt = builtins.tryEval (builtins.deepSeq (hs.normalizeHookMode "invalid-mode") true);
+      unknownProfileAttempt = builtins.tryEval (
+        builtins.deepSeq (hs.toolsForSideEffectProfile "claude-code" "nonexistent-profile") true
+      );
+      unknownHarnessAttempt = builtins.tryEval (
+        builtins.deepSeq (hs.supportsHookMode "nonexistent-harness" "tool.before_execute" "block") true
+      );
+    in
+    mkEvalCheck {
+      name = "harness-specs-projections-consumed";
+      cond =
+        hs.hookModes == expectedHookModes
+        && hs.hookModeAliases == { deny = "block"; }
+        && allModeCapsPresent
+        && hs.normalizeHookMode "off" == "off"
+        && hs.normalizeHookMode "remind" == "remind"
+        && hs.normalizeHookMode "review" == "review"
+        && hs.normalizeHookMode "block" == "block"
+        && hs.normalizeHookMode "deny" == "block"
+        && unknownModeAttempt.success == false
+        && builtins.attrNames hs.sideEffectProfiles == expectedProfiles
+        && allProfilesValid
+        && builtins.elem "Bash" (hs.toolsForSideEffectProfile "claude-code" "exec")
+        && builtins.elem "run_command" (hs.toolsForSideEffectProfile "antigravity-cli" "exec")
+        && builtins.elem "edit_file" (hs.toolsForSideEffectProfile "antigravity-cli" "workspace_mutate")
+        && unknownProfileAttempt.success == false
+        && builtins.attrNames hs.hookCapabilities == expectedHarnesses
+        && allHookCapsCoverModes
+        && hs.supportsHookMode "claude-code" "tool.before_execute" "block"
+        && hs.supportsHookMode "claude-code" "tool.before_execute" "deny"
+        && hs.supportsHookMode "claude-code" "tool.before_execute" "review"
+        && hs.supportsHookMode "claude-code" "tool.before_execute" "off"
+        && unknownHarnessAttempt.success == false;
+      msg = "harness-specs-projections-consumed: lib.harnessSpecs projection check failed";
+    };
 }
